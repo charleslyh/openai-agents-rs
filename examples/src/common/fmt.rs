@@ -20,6 +20,8 @@
 //! reasoning content is dimmed, and JSON payloads are pretty-printed with matching indentation.
 //! Consecutive deltas of the same kind share one block, and tool calls are grouped into one
 //! `[request]` and one `[result]` block per turn instead of repeating the marker for each call.
+//! Long lines wrap at `COLUMNS` (80 by default) with a matching continuation indent, so terminal
+//! wrapping cannot push the text back to column zero; [`Printer::wrap_width`] overrides it.
 //!
 //! [`Printer`] is the stateful form used for streaming; the free functions cover one-shot prints
 //! from places that do not own a printer (tool functions, simple `Runner::run` examples). Free
@@ -32,6 +34,16 @@ use serde_json::Value;
 
 const INDENT: &str = "    ";
 const BODY_INDENT: &str = "        ";
+const TOOL_PAYLOAD_INDENT: &str = "            ";
+
+/// Wrap at the terminal width reported by `COLUMNS`; 80 is a safe fallback for pipes and CI.
+fn terminal_width() -> usize {
+    std::env::var("COLUMNS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .filter(|width| *width >= 20)
+        .unwrap_or(80)
+}
 
 #[derive(Clone, Copy)]
 struct Palette {
@@ -165,6 +177,9 @@ pub struct Printer<W: Write> {
     pretty: bool,
     palette: Palette,
     section: Option<Section>,
+    width: usize,
+    column: usize,
+    indent: &'static str,
     /// Tool-call entries wait here until the tool phase ends, so calls of the same kind share
     /// one block instead of repeating the marker for every call.
     pending_tools: Vec<ToolEntry>,
@@ -188,6 +203,9 @@ impl<W: Write> Printer<W> {
             pretty: true,
             palette: palette(),
             section: None,
+            width: terminal_width(),
+            column: 0,
+            indent: BODY_INDENT,
             pending_tools: Vec::new(),
         }
     }
@@ -205,6 +223,11 @@ impl<W: Write> Printer<W> {
     /// Whether JSON payloads get multi-line indentation (on by default).
     pub fn pretty(&mut self, enabled: bool) {
         self.pretty = enabled;
+    }
+
+    /// Set the column at which long lines wrap with a matching continuation indent.
+    pub fn wrap_width(&mut self, width: usize) {
+        self.width = width.max(20);
     }
 
     /// Current turn number.
@@ -303,6 +326,8 @@ impl<W: Write> Printer<W> {
         };
         self.marker(&format!("[{}][{label}]", self.turn), color)?;
         self.out.write_all(BODY_INDENT.as_bytes())?;
+        self.indent = BODY_INDENT;
+        self.column = BODY_INDENT.len();
         if section == Section::Reasoning {
             self.out.write_all(self.palette.dim.as_bytes())?;
         }
@@ -313,7 +338,7 @@ impl<W: Write> Printer<W> {
     /// Write one streamed delta, opening its block on the first call.
     pub fn delta(&mut self, section: Section, text: &str) -> io::Result<()> {
         self.open(section)?;
-        self.out.write_all(text.as_bytes())?;
+        self.write_wrapped(text)?;
         self.out.flush()
     }
 
@@ -323,22 +348,9 @@ impl<W: Write> Printer<W> {
     }
 
     fn block(&mut self, section: Section, text: &str) -> io::Result<()> {
-        self.flush_tools()?;
-        let (label, color) = match section {
-            Section::Reasoning => ("reasoning", self.palette.reasoning),
-            Section::Text => ("text", self.palette.text),
-        };
-        self.marker(&format!("[{}][{label}]", self.turn), color)?;
-        if section == Section::Reasoning {
-            writeln!(
-                self.out,
-                "{BODY_INDENT}{}{text}{}",
-                self.palette.dim, self.palette.reset
-            )?;
-        } else {
-            self.body(text)?;
-        }
-        Ok(())
+        self.open(section)?;
+        self.write_wrapped(text)?;
+        self.close_section()
     }
 
     fn write_agent(&mut self) -> io::Result<()> {
@@ -376,9 +388,9 @@ impl<W: Write> Printer<W> {
             };
             self.marker(&format!("[{}]{marker}", self.turn), color)?;
             for entry in group {
-                writeln!(self.out, "{BODY_INDENT}{}", entry.label)?;
+                self.write_line(&entry.label, BODY_INDENT)?;
                 for line in entry.payload.lines() {
-                    writeln!(self.out, "{BODY_INDENT}{INDENT}{line}")?;
+                    self.write_line(line, TOOL_PAYLOAD_INDENT)?;
                 }
             }
         }
@@ -387,17 +399,56 @@ impl<W: Write> Printer<W> {
     }
 
     fn role(&mut self, label: &str, color: &str) -> io::Result<()> {
-        writeln!(self.out, "{color}[{label}]{}", self.palette.reset)
+        writeln!(self.out, "{color}[{label}]{}", self.palette.reset)?;
+        self.column = 0;
+        Ok(())
     }
 
     fn marker(&mut self, label: &str, color: &str) -> io::Result<()> {
-        writeln!(self.out, "{INDENT}{color}{label}{}", self.palette.reset)
+        writeln!(self.out, "{INDENT}{color}{label}{}", self.palette.reset)?;
+        self.column = 0;
+        Ok(())
     }
 
     fn body(&mut self, text: &str) -> io::Result<()> {
         for line in text.lines() {
-            writeln!(self.out, "{BODY_INDENT}{line}")?;
+            self.write_line(line, BODY_INDENT)?;
         }
+        Ok(())
+    }
+
+    /// Write one logical line, wrapping long content with the same indent on continuation lines.
+    fn write_line(&mut self, text: &str, indent: &'static str) -> io::Result<()> {
+        self.out.write_all(indent.as_bytes())?;
+        self.indent = indent;
+        self.column = indent.len();
+        self.write_wrapped(text)?;
+        writeln!(self.out)
+    }
+
+    /// Write text one character at a time, inserting an indented continuation before the
+    /// terminal would wrap. ANSI colour codes carry no width and are written outside this path.
+    fn write_wrapped(&mut self, text: &str) -> io::Result<()> {
+        let limit = self.width.saturating_sub(1).max(10);
+        for ch in text.chars() {
+            if ch == '\n' {
+                self.wrap_newline()?;
+                continue;
+            }
+            if self.column >= limit {
+                self.wrap_newline()?;
+            }
+            let mut buffer = [0; 4];
+            self.out.write_all(ch.encode_utf8(&mut buffer).as_bytes())?;
+            self.column += 1;
+        }
+        Ok(())
+    }
+
+    fn wrap_newline(&mut self) -> io::Result<()> {
+        self.out.write_all(b"\n")?;
+        self.out.write_all(self.indent.as_bytes())?;
+        self.column = self.indent.len();
         Ok(())
     }
 
@@ -409,6 +460,7 @@ impl<W: Write> Printer<W> {
             writeln!(self.out)?;
             self.out.flush()?;
         }
+        self.column = 0;
         Ok(())
     }
 }
@@ -548,6 +600,7 @@ mod tests {
     fn printed(agent: &str, action: impl FnOnce(&mut Printer<Vec<u8>>)) -> String {
         let mut printer = Printer::to(Vec::new(), agent);
         printer.without_color();
+        printer.wrap_width(80);
         action(&mut printer);
         printer.finish().unwrap();
         String::from_utf8(printer.out).unwrap()
@@ -638,5 +691,14 @@ mod tests {
         assert!(output.contains("[1][reasoning]\n        a b\n"));
         assert!(output.contains("        one-1\n            {\"x\":1}\n"));
         assert!(output.contains("        two-2\n            {\"y\":2}\n"));
+    }
+
+    #[test]
+    fn long_deltas_wrap_with_a_matching_continuation_indent() {
+        let output = printed("A", |p| {
+            p.wrap_width(20);
+            p.delta(Section::Reasoning, "0123456789abcdefghij").unwrap();
+        });
+        assert!(output.contains("[1][reasoning]\n        0123456789a\n        bcdefghij\n"));
     }
 }
