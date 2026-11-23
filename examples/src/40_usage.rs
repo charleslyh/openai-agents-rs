@@ -27,18 +27,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let input = "Summarise what an agent SDK does.";
     let result = Runner::run(&agent, input, options).await?;
-    println!("{}", result.final_output_as_str().unwrap_or_default());
+    common::fmt::user(input);
+    common::fmt::final_output(
+        "Assistant",
+        result.final_output_as_str().unwrap_or_default(),
+    );
 
     // `usage` adds up every model call of the run. A run with tools makes several, so
     // `requests` can be more than one. Cached tokens are input the provider billed at a discount.
     let usage = &result.usage;
-    println!(
+    common::fmt::note(&format!(
         "usage: {} requests, {} input tokens ({} cached), {} output tokens, {} total",
         usage.requests,
         usage.input_tokens,
         usage.input_tokens_details.cached_tokens,
         usage.output_tokens,
         usage.total_tokens
-    );
+    ));
     Ok(())
 }

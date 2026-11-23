@@ -62,18 +62,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         RunOptions::new().workflow_name("trace-export"),
     )
     .await?;
-    println!(
-        "agent> {}",
-        result.final_output_as_str().unwrap_or_default()
-    );
+    common::fmt::final_output("Ops", result.final_output_as_str().unwrap_or_default());
 
     // The writer is behind: ask it to catch up before the process ends.
     processor.force_flush();
-    println!(
+    common::fmt::note(&format!(
         "exported to {} ({} events dropped)",
         path.display(),
         processor.dropped()
-    );
+    ));
 
     // The same events, counted instead of written: an operator's numbers, not a log.
     // Same pipeline, different sink: `MetricsSink` turns spans into counters and a running cost.

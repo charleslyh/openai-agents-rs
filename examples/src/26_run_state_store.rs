@@ -23,6 +23,8 @@
 //! AGENTS_STATE_KEY=change-me cargo run -p opai-agents-examples --example run_state_store
 //! ```
 
+mod common;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -69,10 +71,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         assert!(result.is_interrupted(), "the refund must wait for approval");
 
         for call in &result.interruptions {
-            println!(
-                "[process 1] paused: {} wants to call {} with {}",
-                call.agent_name, call.tool_name, call.arguments
-            );
+            common::fmt::tool_request(&call.tool_name, Some(&call.call_id), &call.arguments);
         }
         store
             .save(
@@ -81,10 +80,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Some(Duration::from_secs(24 * 3600)),
             )
             .await?;
-        println!(
-            "[process 1] saved the run under `{KEY}` in {dir} (signed: {})",
+        common::fmt::note(&format!(
+            "process 1: saved the run under `{KEY}` in {dir} (signed: {})",
             store.is_signed()
-        );
+        ));
         // The result, the agent and the model are dropped here. Only the file is left.
     }
 
@@ -95,13 +94,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let Some(mut state) = store.load(KEY).await? else {
         return Err(format!("no paused run under `{KEY}` (expired or already resumed)").into());
     };
-    println!(
-        "\n[process 2] loaded `{KEY}`: {} pending call(s)",
+    common::fmt::note(&format!(
+        "process 2: loaded `{KEY}`: {} pending call(s)",
         state.interruptions.len()
-    );
+    ));
 
     for call in state.interruptions.clone() {
-        println!("[process 2] a human approves {}", call.tool_name);
+        common::fmt::note(&format!("process 2: a human approves {}", call.tool_name));
         // This is where a human's decision would be applied; the state records it.
         state.approve(&call, false);
     }
@@ -117,9 +116,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Delete once resumed, so the same approval cannot be replayed.
     store.delete(KEY).await?;
-    println!(
-        "[process 2] resumed and finished: {}",
-        result.final_output_as_str().unwrap_or_default()
-    );
+    common::fmt::final_output("Support", result.final_output_as_str().unwrap_or_default());
     Ok(())
 }

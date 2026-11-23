@@ -46,7 +46,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tokio::spawn(async move {
         while let Ok(event) = events.recv().await {
             if let TeamEvent::MemberStateChanged { member, state } = event {
-                eprintln!("[team] {member} is now {state:?}");
+                common::fmt::note(&format!("team: {member} is now {state:?}"));
             }
         }
     });
@@ -63,15 +63,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .tools(team.tools());
 
     let input = common::example_input("Should we write our next network service in Rust or Go?");
+    common::fmt::user(&input);
     // `lead_options` connects this run to the team's shared state, so the tools above work.
     let result = Runner::run(&lead, input, team.lead_options()).await?;
-    println!(
-        "\nLead:\n{}",
-        result.final_output_as_str().unwrap_or_default()
-    );
+    common::fmt::final_output("lead", result.final_output_as_str().unwrap_or_default());
 
     let usage = team.handle().usage();
-    println!("teammate runs: {}, tokens: {}", usage.runs, usage.tokens);
+    common::fmt::note(&format!(
+        "teammate runs: {}, tokens: {}",
+        usage.runs, usage.tokens
+    ));
 
     // Stop any teammates still running, waiting up to the given time for them to finish.
     team.shutdown(Duration::from_secs(5)).await;

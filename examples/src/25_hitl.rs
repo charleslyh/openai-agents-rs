@@ -76,7 +76,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // `resolve_with` is called for every call that needs approval, and its answer decides
         // the call: `Run` executes it, `reject(..)` skips it and tells the model why.
         let options = RunOptions::new().resolve_with(|call| async move {
-            println!("\nTool call: {} {}", call.tool_name, call.arguments);
+            common::fmt::tool_request(&call.tool_name, None, &call.arguments);
             match common::confirm("Do you approve this tool call?") {
                 Ok(true) => ToolResolution::Run,
                 _ => ToolResolution::reject("The user rejected this tool call."),
@@ -85,10 +85,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Runner::run(&agent, input, options).await?
     };
 
-    println!("\n{}", "=".repeat(80));
-    println!("Final Output:");
-    println!("{}", "=".repeat(80));
-    println!("{}", result.final_output_as_str().unwrap_or_default());
+    common::fmt::final_output(
+        "Weather Assistant",
+        result.final_output_as_str().unwrap_or_default(),
+    );
     Ok(())
 }
 
@@ -101,9 +101,7 @@ async fn run_with_saved_state(
     let path = Path::new(".cache/agent_patterns/human_in_the_loop/result.json");
 
     while result.is_interrupted() {
-        println!("\n{}", "=".repeat(80));
-        println!("Run interrupted - tool approval required");
-        println!("{}\n", "=".repeat(80));
+        common::fmt::note("run interrupted - tool approval required");
 
         // `to_state` captures the paused run. It is plain data, so it can be written to disk.
         let mut state = result.to_state()?;
@@ -111,30 +109,30 @@ async fn run_with_saved_state(
             std::fs::create_dir_all(parent)?;
         }
         std::fs::write(path, serde_json::to_string_pretty(&state.to_json())?)?;
-        println!("State saved to {}", path.display());
+        common::fmt::note(&format!("state saved to {}", path.display()));
 
-        println!("Loading state from {}", path.display());
+        common::fmt::note(&format!("loading state from {}", path.display()));
         let stored: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
         // Rebuilding the state needs the agent, because the state refers to it by name and the
         // agent's tools and model are not stored.
         state = RunState::from_json(&agent.name, stored)?;
 
         for interruption in result.interruptions.clone() {
-            println!("\nTool call details:");
-            println!("  Agent: {}", interruption.agent_name);
-            println!("  Tool: {}", interruption.tool_name);
-            println!("  Arguments: {}", interruption.arguments);
-
+            common::fmt::tool_request(
+                &interruption.tool_name,
+                Some(&interruption.call_id),
+                &interruption.arguments,
+            );
             if common::confirm("\nDo you approve this tool call?")? {
-                println!("✓ Approved: {}", interruption.tool_name);
+                common::fmt::note(&format!("approved: {}", interruption.tool_name));
                 state.approve(&interruption, false);
             } else {
-                println!("✗ Rejected: {}", interruption.tool_name);
+                common::fmt::note(&format!("rejected: {}", interruption.tool_name));
                 state.reject(&interruption, false, None);
             }
         }
 
-        println!("\nResuming agent execution...");
+        common::fmt::note("resuming agent execution");
         result = Runner::run_state(agent, state, RunOptions::new()).await?;
     }
     Ok(result)

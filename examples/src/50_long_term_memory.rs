@@ -20,6 +20,8 @@
 //! cargo run -p opai-agents-examples --example long_term_memory
 //! ```
 
+mod common;
+
 use std::sync::Arc;
 
 use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
@@ -93,10 +95,13 @@ async fn offloading() -> Result<(), Box<dyn std::error::Error>> {
         RunOptions::new().session(session),
     )
     .await?;
-    println!("tool result the model saw:\n{}", tool_result(&model));
-    println!(
-        "agent> {}\n",
-        result.final_output_as_str().unwrap_or_default()
+    common::fmt::note(&format!(
+        "tool result the model saw: {}",
+        tool_result(&model)
+    ));
+    common::fmt::final_output(
+        "Assistant",
+        result.final_output_as_str().unwrap_or_default(),
     );
     Ok(())
 }

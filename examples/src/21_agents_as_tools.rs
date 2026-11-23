@@ -71,6 +71,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .model(model);
 
     let msg = common::example_input("Translate 'Hello, world!' to French and Spanish.");
+    common::fmt::user(&msg);
 
     let orchestrator_result = Runner::run(&orchestrator, msg, RunOptions::default()).await?;
 
@@ -79,7 +80,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let RunItem::Message(m) = item {
             let text = ItemHelpers::text_message_output(m);
             if !text.is_empty() {
-                println!("  - Translation step: {text}");
+                common::fmt::note(&format!("translation step: {text}"));
             }
         }
     }
@@ -97,9 +98,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let synthesizer_result = Runner::run(&synthesizer, synth_input, RunOptions::default()).await?;
 
-    println!(
-        "\n\nFinal response:\n{}",
-        synthesizer_result.final_output_as_str().unwrap_or_default()
+    common::fmt::final_output(
+        "synthesizer_agent",
+        synthesizer_result.final_output_as_str().unwrap_or_default(),
     );
     Ok(())
 }
