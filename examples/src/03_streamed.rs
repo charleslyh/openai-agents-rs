@@ -29,10 +29,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .model(common::model()?)
         .tools(vec![how_many_jokes()]);
 
-    println!("=== Run starting ===");
-
     // `run_streamed` starts the run in the background and returns a handle at once; events arrive
     // as the model produces them instead of after the whole run.
+    common::fmt::user("Hello");
     let mut streamed = Runner::run_streamed(agent, "Hello", RunOptions::default());
 
     // The printer (see `common/stream.rs`) shows which event kinds exist: raw text deltas and
@@ -45,6 +44,5 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     printer.finish()?;
 
-    println!("=== Run complete ===");
     Ok(())
 }

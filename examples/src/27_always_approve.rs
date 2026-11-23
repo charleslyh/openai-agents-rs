@@ -17,7 +17,11 @@ use opai_agents::{function_tool, Agent, RunOptions, Runner};
 // for actions with side effects (money, deletes, e-mail).
 #[function_tool(needs_approval)]
 async fn pay(invoice_id: String) -> String {
-    println!("[tool] pay invoice_id={invoice_id}");
+    common::fmt::tool_request(
+        "pay",
+        None,
+        &serde_json::json!({ "invoice_id": invoice_id }),
+    );
     format!("paid:{invoice_id}")
 }
 
@@ -41,12 +45,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // A run that reached an approval does not fail: it returns early with `interruptions` (the
     // pending calls) and can be resumed. Loop, because the model may ask again after resuming.
     while result.is_interrupted() {
-        println!("interruptions={}", result.interruptions.len());
+        common::fmt::note(&format!("interruptions={}", result.interruptions.len()));
         // `to_state` snapshots the paused run. Decisions are recorded on the state, then the
         // state is handed back to the runner.
         let mut state = result.to_state()?;
         for item in result.interruptions.clone() {
-            println!("pending tool={} args={}", item.tool_name, item.arguments);
+            common::fmt::tool_request(&item.tool_name, Some(&item.call_id), &item.arguments);
             if common::confirm("approve (sticky for rest of run)?")? {
                 // Sticky: subsequent `pay` calls in this run won't pause again.
                 state.approve(&item, true);
@@ -61,6 +65,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         result = Runner::run_state(&agent, state, RunOptions::default()).await?;
     }
 
-    println!("{}", result.final_output_as_str().unwrap_or_default());
+    common::fmt::final_output("cashier", result.final_output_as_str().unwrap_or_default());
     Ok(())
 }

@@ -103,12 +103,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         token: "not-a-real-token".into(),
     });
 
-    let result = Runner::run(
-        &desk,
-        "Which scenes does the project have, and can the researcher see the hub?",
-        options,
-    )
-    .await?;
-    println!("{}", result.final_output_as_str().unwrap_or_default());
+    let input = "Which scenes does the project have, and can the researcher see the hub?";
+    common::fmt::user(input);
+    let result = Runner::run(&desk, input, options).await?;
+    common::fmt::final_output("desk", result.final_output_as_str().unwrap_or_default());
     Ok(())
 }

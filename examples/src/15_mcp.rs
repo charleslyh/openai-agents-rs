@@ -168,6 +168,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Close the connection and stop the child process, whether or not the run succeeded.
     let _ = server.cleanup().await;
-    println!("{}", outcome?.final_output_as_str().unwrap_or_default());
+    common::fmt::final_output(
+        "Assistant",
+        outcome?.final_output_as_str().unwrap_or_default(),
+    );
     Ok(())
 }

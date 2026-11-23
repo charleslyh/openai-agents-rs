@@ -25,7 +25,7 @@ struct PrintRunHooks;
 #[async_trait::async_trait]
 impl RunHooks for PrintRunHooks {
     async fn on_agent_start(&self, _context: RunContextWrapper, agent: &Agent) {
-        println!("[run] agent_start {}", agent.name);
+        common::fmt::note(&format!("run agent_start {}", agent.name));
     }
 
     // Called before each model call, with the system prompt and input about to be sent. A run with
@@ -37,7 +37,7 @@ impl RunHooks for PrintRunHooks {
         _system_prompt: Option<&str>,
         _input: &[serde_json::Value],
     ) {
-        println!("[run] llm_start {}", agent.name);
+        common::fmt::note(&format!("run llm_start {}", agent.name));
     }
 
     async fn on_agent_end(
@@ -46,7 +46,7 @@ impl RunHooks for PrintRunHooks {
         agent: &Agent,
         output: &serde_json::Value,
     ) {
-        println!("[run] agent_end {} -> {output}", agent.name);
+        common::fmt::note(&format!("run agent_end {} -> {output}", agent.name));
     }
 }
 
@@ -62,7 +62,7 @@ impl AgentHooks for PrintAgentHooks {
         agent: &Agent,
         _output: &serde_json::Value,
     ) {
-        println!("[agent] on_end {}", agent.name);
+        common::fmt::note(&format!("agent on_end {}", agent.name));
     }
 }
 
@@ -79,6 +79,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let input = "Say hello.";
     let result = Runner::run(&agent, input, options).await?;
-    println!("{}", result.final_output_as_str().unwrap_or_default());
+    common::fmt::user(input);
+    common::fmt::final_output(
+        "Assistant",
+        result.final_output_as_str().unwrap_or_default(),
+    );
     Ok(())
 }
