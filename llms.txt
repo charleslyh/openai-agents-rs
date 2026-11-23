@@ -19,8 +19,8 @@ let result = Runner::run(&agent, "Hello", RunOptions::new()).await?;
 println!("{}", result.final_output_as_str().unwrap_or_default());
 ```
 
-`opai_agents::run("instructions", "input")` picks the provider from the environment; with
-`AGENTS_OFFLINE=1` it answers locally and needs no key.
+`opai_agents::zero_config_options()` picks the provider from the environment; pass the result to
+`Runner::run` as the options. With `AGENTS_OFFLINE=1` the offline model needs no key.
 
 ## The shape of the API
 

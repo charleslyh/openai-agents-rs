@@ -34,6 +34,13 @@ All notable changes are recorded here. The format follows
   recency and bound as parameters.
 - Examples `context_reducers` and `long_term_memory`.
 
+### Removed
+
+- `opai_agents::run(instructions, input)` and the `zero_config` example. The entry point only
+  wrapped `Agent::new`, `zero_config_options()` and `Runner::run`; build the agent yourself and pass
+  `zero_config_options()?` as the options instead. The options constructor and provider discovery
+  stay, because the scaffold templates use them.
+
 ### Fixed
 
 - `ToolOutputTrimmer` no longer trims an output it already shortened, which nested the notes when

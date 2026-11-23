@@ -43,8 +43,7 @@ opai-agents = { version = "0.3", features = ["mcp", "sqlite"] }            # plu
 opai-agents = { version = "0.3", default-features = false }                # core only, bring your own Model
 ```
 
-Features add up; `providers` is what makes `opai_agents::run` and `zero_config_options` work with
-anything but OpenAI.
+Features add up; `providers` is what makes `zero_config_options` work with anything but OpenAI.
 
 Contributors: each crate carries an `AGENTS.md` with its boundary rules and the traps worth
 knowing before you change it (`crates/core/AGENTS.md`, `crates/mcp/AGENTS.md`, and so on).
@@ -110,7 +109,6 @@ Ordered like the web demo's capability checklist, one knowledge point per exampl
 | # | Example | Checklist group | What it shows |
 |---|---------|-----------------|----------------|
 | 01 | `hello` | — | Minimal `Agent` + `Runner::run` |
-| 02 | `zero_config` | — | `opai_agents::run`: provider and model from the environment, offline without a key (Rust-only) |
 | 03 | `streamed` | Conversation and memory | `Runner::run_streamed` events (streaming output) |
 | 04 | `memory` | Conversation and memory | `Session` multi-turn memory |
 | 05 | `compaction` | Conversation and memory | `CompactingSession` context compaction |

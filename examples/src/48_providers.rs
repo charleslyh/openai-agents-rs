@@ -10,9 +10,9 @@
 //! * a name that matches nothing falls to an error that lists what is registered.
 //!
 //! `ProviderRegistry::from_env()` registers every preset whose key variable is set, which is what
-//! `opai_agents::run` does (see `zero_config`). This example builds the registry by hand so that
-//! it needs no key: three scripted providers stand in for real servers, and one more entry is a
-//! real HTTP provider for a local server that is built but never called.
+//! `zero_config_options()` does. This example builds the registry by hand so that it needs no key:
+//! three scripted providers stand in for real servers, and one more entry is a real HTTP provider
+//! for a local server that is built but never called.
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example providers
