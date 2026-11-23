@@ -48,13 +48,16 @@ pub async fn show_history(
     label: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let items = session.get_items(None).await?;
-    let mut printer = print::Printer::new("Assistant");
-    printer.note(&format!("{label}: {} stored items", items.len()))?;
+    let mut lines = vec![format!("{label}: {} stored items", items.len())];
     for item in &items {
         let (role, text) = describe(item);
-        let text: String = text.chars().take(60).collect();
-        printer.note(&format!("{role}: {text}"))?;
+        // Reasoning items carry no text; a bare "reasoning:" line only adds noise.
+        if !text.is_empty() {
+            lines.push(format!("{role}: {text}"));
+        }
     }
+    let mut printer = print::Printer::new("Assistant");
+    printer.note(&lines.join("\n"))?;
     Ok(())
 }
 

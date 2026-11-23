@@ -85,7 +85,7 @@ pub fn model_or_offline() -> Result<Arc<dyn Model>, Box<dyn std::error::Error>> 
     match std::env::var("OPENAI_API_KEY") {
         Ok(_) => model(),
         Err(_) => {
-            eprintln!("OPENAI_API_KEY is not set: answering with the offline model");
+            print::note("OPENAI_API_KEY is not set: answering with the offline model");
             Ok(Arc::new(opai_agents::providers::OfflineModel))
         }
     }

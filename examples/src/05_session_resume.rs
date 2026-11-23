@@ -46,25 +46,27 @@ use opai_agents::{FileSession, InMemorySession, Session, SqliteSession};
 
 const SESSION_ID: &str = "demo";
 
-/// Create the session handle. The only backend-specific code in this example.
-fn open(backend: &str) -> Result<Arc<dyn Session>, Box<dyn std::error::Error>> {
+/// Create the session handle and describe where it lives.
+/// The only backend-specific code in this example.
+fn open(backend: &str) -> Result<(Arc<dyn Session>, String), Box<dyn std::error::Error>> {
     Ok(match backend {
         "file" => {
             let dir =
                 std::env::var("SESSION_DIR").unwrap_or_else(|_| "/tmp/agents-sessions".into());
-            println!("backend: file, history in {dir}/{SESSION_ID}.jsonl");
-            FileSession::shared(dir, SESSION_ID)?
+            let description = format!("backend: file, history in {dir}/{SESSION_ID}.jsonl");
+            (FileSession::shared(dir, SESSION_ID)?, description)
         }
         "sqlite" => {
             let path =
                 std::env::var("DB_PATH").unwrap_or_else(|_| "/tmp/agents-sessions.db".into());
-            println!("backend: sqlite, database {path}, session id `{SESSION_ID}`");
-            SqliteSession::open(SESSION_ID, path)?.shared()
+            let description =
+                format!("backend: sqlite, database {path}, session id `{SESSION_ID}`");
+            (SqliteSession::open(SESSION_ID, path)?.shared(), description)
         }
-        "memory" => {
-            println!("backend: memory, gone when this handle is dropped");
-            InMemorySession::shared(SESSION_ID)
-        }
+        "memory" => (
+            InMemorySession::shared(SESSION_ID),
+            "backend: memory, gone when this handle is dropped".to_string(),
+        ),
         other => {
             return Err(
                 format!("unknown SESSION_BACKEND `{other}`; use file, sqlite or memory").into(),
@@ -79,21 +81,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Create the session and give something to agent to remember.
     {
-        let session = open(&backend)?;
+        let (session, description) = open(&backend)?;
         if std::env::var_os("KEEP").is_none() {
             session.clear_session().await?;
         }
-        common::print::note("session");
+        common::print::note(&format!("{description}\nsession"));
         common::chat::ask(&session, "run 1", "My name is Mina. Remember that.").await?;
         common::chat::ask(&session, "run 2", "My favourite colour is teal.").await?;
         common::chat::show_history(&session, "stored").await?;
-
-        common::print::note("terminate: session handle and agent dropped");
     }
 
     // Reopen the same session by creating a new handle on the same storage.
-    common::print::note("reopen");
-    let session = open(&backend)?;
+    let (session, description) = open(&backend)?;
+    common::print::note(&format!(
+        "terminate: session handle and agent dropped\nreopen\n{description}"
+    ));
     common::chat::show_history(&session, "restored").await?;
 
     // Ask a question that only the earlier runs can answer.

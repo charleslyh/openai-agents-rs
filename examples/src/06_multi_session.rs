@@ -39,7 +39,7 @@ fn session_for(path: &str, user: &str) -> Result<Arc<dyn Session>, Box<dyn std::
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = std::env::var("DB_PATH").unwrap_or_else(|_| "/tmp/agents-multi-session.db".into());
-    println!("one database: {path}");
+    common::print::note(&format!("one database: {path}"));
 
     let users = [("alice", "teal"), ("bob", "orange"), ("carol", "green")];
     for (user, _) in users {
@@ -66,10 +66,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // ---- 3. Independent lifecycle. ----
     common::print::note("clear bob's session; the others are untouched");
     session_for(&path, "bob")?.clear_session().await?;
+    let mut lines = Vec::new();
     for (user, _) in users {
         let items = session_for(&path, user)?.get_items(None).await?.len();
-        common::print::note(&format!("{user}: {items} stored items"));
+        lines.push(format!("{user}: {items} stored items"));
     }
+    common::print::note(&lines.join("\n"));
 
     // ---- 4. Reopen from the file: the surviving sessions continue. ----
     common::print::note("reopen alice and carol from the file");
