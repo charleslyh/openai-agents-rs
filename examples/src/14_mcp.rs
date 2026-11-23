@@ -170,6 +170,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Close the connection and stop the child process, whether or not the run succeeded.
     let _ = server.cleanup().await;
     let result = outcome?;
-    common::print::final_output(&result, result.final_output_as_str().unwrap_or_default());
+    common::print::final_output(&result);
     Ok(())
 }

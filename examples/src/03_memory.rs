@@ -35,7 +35,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let options = RunOptions::new().session(Arc::clone(&session));
         let result = Runner::run(&agent, input, options).await?;
         common::print::user(input);
-        common::print::final_output(&result, result.final_output_as_str().unwrap_or_default());
+        common::print::final_output(&result);
     }
     Ok(())
 }

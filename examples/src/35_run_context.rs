@@ -52,6 +52,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let input = "Which tenant am I?";
     let result = Runner::run(&agent, input, options).await?;
     common::print::user(input);
-    common::print::final_output(&result, result.final_output_as_str().unwrap_or_default());
+    common::print::final_output(&result);
     Ok(())
 }

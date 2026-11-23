@@ -69,7 +69,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     common::print::user(input);
     let result = Runner::run(&agent, input, RunOptions::new().session(session.clone())).await?;
 
-    common::print::final_output(&result, result.final_output_as_str().unwrap_or_default());
+    common::print::final_output(&result);
 
     // What the session stored is redacted too: the input is only saved after the blocking
     // guardrails have run, so there was still something to replace.

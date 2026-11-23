@@ -66,7 +66,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     common::print::user(&input);
     // `lead_options` connects this run to the team's shared state, so the tools above work.
     let result = Runner::run(&lead, input, team.lead_options()).await?;
-    common::print::final_output(&result, result.final_output_as_str().unwrap_or_default());
+    common::print::final_output(&result);
 
     let usage = team.handle().usage();
     common::print::note(&format!(

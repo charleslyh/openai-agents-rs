@@ -513,10 +513,21 @@ pub fn user(text: &str) {
 /// Print the agent's final answer as one text block.
 ///
 /// The header uses `last_agent_name`, which is the agent that actually produced the answer after
-/// any handoff. `output` stays explicit so structured-output examples can choose their own view
-/// of `RunResult::final_output`.
-pub fn final_output(result: &RunResult, output: &str) {
-    let _ = Printer::new(result.last_agent_name.as_str()).text(output);
+/// any handoff. The text comes from the run: `final_output_as_str()` for plain text, pretty JSON
+/// for structured output, and nothing for an interrupted run's `null`.
+pub fn final_output(result: &RunResult) {
+    let output = match result.final_output_as_str() {
+        Some(text) => text.to_string(),
+        None => structured_output_text(&result.final_output),
+    };
+    let _ = Printer::new(result.last_agent_name.as_str()).text(&output);
+}
+
+fn structured_output_text(value: &Value) -> String {
+    if value.is_null() {
+        return String::new();
+    }
+    serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
 }
 
 /// Print a short status line.
@@ -815,5 +826,14 @@ mod tests {
         assert!(output.contains("[1][reasoning]\n        plan\n"));
         assert!(output.contains("[2][reasoning]\n        relay\n"));
         assert!(output.contains("[2][text]\n        answer\n"));
+    }
+
+    #[test]
+    fn structured_final_output_is_pretty_json_and_null_is_empty() {
+        assert_eq!(
+            structured_output_text(&json!({"temp": 18})),
+            "{\n  \"temp\": 18\n}"
+        );
+        assert_eq!(structured_output_text(&Value::Null), "");
     }
 }

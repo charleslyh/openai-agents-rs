@@ -26,7 +26,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     common::print::user(input);
     let result = Runner::run(&agent, input, RunOptions::new()).await?;
 
-    // The final output is a JSON value; `final_output_as_str` is the text view of it.
-    common::print::final_output(&result, result.final_output_as_str().unwrap_or_default());
+    // The formatter reads the final output from the result: text, or pretty JSON for structured output.
+    common::print::final_output(&result);
     Ok(())
 }

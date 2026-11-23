@@ -227,6 +227,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .unwrap_or_else(|| "Please refund order A-1001, the box arrived damaged.".to_string());
     common::print::user(&input);
     let result = Runner::run(&agent, input, options).await?;
-    common::print::final_output(&result, result.final_output_as_str().unwrap_or_default());
+    common::print::final_output(&result);
     Ok(())
 }
