@@ -26,8 +26,8 @@
 //! trait, so they replace `open` and nothing else. They need a server, so this example does not
 //! run them.
 //!
-//! `KEEP=1` skips the reset at the start, so running the binary again continues the stored
-//! session across real process restarts.
+//! The example clears the stored session at the start, so every invocation shows the same four
+//! steps regardless of what an earlier run left in `/tmp`.
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example session_resume
@@ -82,9 +82,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Create the session and give something to agent to remember.
     {
         let (session, description) = open(&backend)?;
-        if std::env::var_os("KEEP").is_none() {
-            session.clear_session().await?;
-        }
+        // A fixed example needs a fixed starting point: file/sqlite backends otherwise keep
+        // whatever a previous invocation stored.
+        session.clear_session().await?;
         common::print::note(&format!("{description}\nsession"));
         common::chat::ask(&session, "run 1", "My name is Mina. Remember that.").await?;
         common::chat::ask(&session, "run 2", "My favourite colour is teal.").await?;
