@@ -35,8 +35,9 @@
 
 use std::collections::HashMap;
 use std::io::{self, IsTerminal, Write};
+use std::sync::Arc;
 
-use opai_agents::{ItemHelpers, RunItem, RunResult};
+use opai_agents::{ItemHelpers, RunItem, RunResult, Session};
 use serde_json::Value;
 
 const INDENT: &str = "    ";
@@ -566,6 +567,45 @@ pub fn tool_respond<'a>(name: &str, call_id: Option<&str>, output: impl Into<Pay
     let mut printer = Printer::new("");
     let _ = printer.tool_respond(name, call_id, output);
     let _ = printer.finish();
+}
+
+/// Print everything a session currently holds as a compact note block.
+///
+/// Unlike [`transcript`], this reads stored history (possibly across many runs) rather than the
+/// new items of one run, and shows a flat `role: text` snapshot instead of turn-indexed blocks.
+pub async fn history(
+    session: &Arc<dyn Session>,
+    label: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let items = session.get_items(None).await?;
+    let mut lines = vec![format!("{label}: {} stored items", items.len())];
+    for item in &items {
+        let (role, text) = stored_item_text(item);
+        // Reasoning items carry no text; a bare "reasoning:" line only adds noise.
+        if !text.is_empty() {
+            lines.push(format!("{role}: {text}"));
+        }
+    }
+    note(&lines.join("\n"));
+    Ok(())
+}
+
+fn stored_item_text(item: &Value) -> (String, String) {
+    let role = item["role"]
+        .as_str()
+        .or_else(|| item["type"].as_str())
+        .unwrap_or("?")
+        .to_string();
+    let text = match &item["content"] {
+        Value::String(s) => s.clone(),
+        Value::Array(parts) => parts
+            .iter()
+            .filter_map(|part| part["text"].as_str())
+            .collect::<Vec<_>>()
+            .join(""),
+        _ => String::new(),
+    };
+    (role, text)
 }
 
 /// Print a completed run: user input, agent header and every transcript item in order.

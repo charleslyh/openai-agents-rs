@@ -88,7 +88,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         common::print::note(&format!("{description}\nsession"));
         common::chat::ask(&session, "run 1", "My name is Mina. Remember that.").await?;
         common::chat::ask(&session, "run 2", "My favourite colour is teal.").await?;
-        common::chat::show_history(&session, "stored").await?;
+        common::print::history(&session, "stored").await?;
     }
 
     // Reopen the same session by creating a new handle on the same storage.
@@ -96,7 +96,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     common::print::note(&format!(
         "terminate: session handle and agent dropped\nreopen\n{description}"
     ));
-    common::chat::show_history(&session, "restored").await?;
+    common::print::history(&session, "restored").await?;
 
     // Ask a question that only the earlier runs can answer.
     common::chat::ask(
@@ -106,7 +106,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     )
     .await?;
 
-    common::chat::show_history(&session, "after").await?;
+    common::print::history(&session, "after").await?;
 
     Ok(())
 }

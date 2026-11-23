@@ -60,7 +60,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     common::print::note("what each session holds (only its own messages)");
     for (user, _) in users {
-        common::chat::show_history(&session_for(&path, user)?, user).await?;
+        common::print::history(&session_for(&path, user)?, user).await?;
     }
 
     // ---- 3. Independent lifecycle. ----
