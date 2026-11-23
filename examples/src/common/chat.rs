@@ -17,10 +17,12 @@ pub fn agent() -> Result<Agent, Box<dyn std::error::Error>> {
         .model(super::model_or_offline()?))
 }
 
-/// Send `question` through a new agent that uses `session`, and print both sides.
+/// Send `question` through a new agent that uses `session`, and print the whole run.
 ///
 /// The session supplies the earlier items as model input and receives this run's items when the
-/// run ends. A run prints only the exchange; an example that wants a heading prints its own note.
+/// run ends. The question is echoed before the model responds, then every item of the run goes
+/// through the shared writer, so reasoning is printed too. An example that wants a heading
+/// prints its own note.
 pub async fn ask(
     session: &Arc<dyn Session>,
     question: &str,
@@ -34,6 +36,6 @@ pub async fn ask(
     )
     .await?;
     printer.agent(result.last_agent_name.as_str())?;
-    printer.text(result.final_output_as_str().unwrap_or_default())?;
+    print::write_run_items(&mut printer, &result)?;
     Ok(())
 }

@@ -739,13 +739,7 @@ pub async fn history(
     label: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let items = session.get_items(None).await?;
-    let mut entries: Vec<(String, String)> = Vec::new();
-    for item in &items {
-        let (role, text) = stored_item_text(item);
-        if !text.is_empty() {
-            entries.push((history_header(&role), text));
-        }
-    }
+    let entries = history_entries(&items);
     let summary = history_summary(entries.len(), items.len());
     let widest = entries
         .iter()
@@ -766,6 +760,20 @@ pub async fn history(
         printer.role_styled(header, text, &style)?;
     }
     Ok(())
+}
+
+/// Turn stored items into printable `(header, text)` pairs.
+///
+/// Reasoning items carry their text in `summary`, so they are included rather than dropped;
+/// only items with no text at all (e.g. a tool call) cannot produce a line.
+fn history_entries(items: &[Value]) -> Vec<(String, String)> {
+    items
+        .iter()
+        .filter_map(|item| {
+            let (role, text) = stored_item_text(item);
+            (!text.is_empty()).then(|| (history_header(&role), text))
+        })
+        .collect()
 }
 
 /// Stored `assistant` messages use the same header (and the same agent name) as a live block.
@@ -826,7 +834,9 @@ fn stored_item_text(item: &Value) -> (String, String) {
 /// `InputLike` that may hold pre-built items instead of one text.
 pub fn transcript(input: &str, result: &RunResult) {
     let mut printer = Printer::new(transcript_agent(result));
-    let printed = write_transcript(&mut printer, input, result);
+    let printed = printer
+        .user(input)
+        .and_then(|_| write_run_items(&mut printer, result));
     if let Err(error) = printed {
         note(&format!("could not format the transcript: {error}"));
     }
@@ -841,12 +851,12 @@ fn transcript_agent(result: &RunResult) -> &str {
         .unwrap_or(result.last_agent_name.as_str())
 }
 
-fn write_transcript<W: Write>(
-    printer: &mut Printer<W>,
-    input: &str,
-    result: &RunResult,
-) -> io::Result<()> {
-    printer.user(input)?;
+/// Print every item of a completed run through the shared writer.
+///
+/// [`transcript`] uses this after its user block; a helper that already echoed the question
+/// before the model responded uses it too. Either way reasoning, tool calls and the answer come
+/// from one path, so a caller never drops reasoning by printing only the final answer.
+pub fn write_run_items<W: Write>(printer: &mut Printer<W>, result: &RunResult) -> io::Result<()> {
     write_items(printer, &result.new_items)
 }
 
@@ -1283,5 +1293,31 @@ mod tests {
         let output = printed("", |p| p.role_styled("reasoning", &text, &style).unwrap());
         assert!(output.contains("[reasoning]"));
         assert!(output.contains("internal thought"));
+    }
+
+    #[test]
+    fn history_entries_keep_reasoning_so_the_count_matches_the_lines() {
+        let items = vec![
+            json!({"role": "user", "content": "My name is Mina."}),
+            json!({
+                "type": "reasoning",
+                "summary": [{"text": "think", "type": "summary_text"}]
+            }),
+            json!({"role": "assistant", "content": [{"text": "Hello Mina."}]}),
+            json!({"role": "user", "content": "What is my name?"}),
+            json!({
+                "type": "reasoning",
+                "summary": [{"text": "recall", "type": "summary_text"}]
+            }),
+            json!({"role": "assistant", "content": [{"text": "Mina."}]}),
+        ];
+        let entries = history_entries(&items);
+        assert_eq!(entries.len(), 6);
+        assert_eq!(entries[1].0, "reasoning");
+        assert_eq!(entries[4].0, "reasoning");
+        assert_eq!(
+            history_summary(entries.len(), items.len()),
+            "6 stored items"
+        );
     }
 }
