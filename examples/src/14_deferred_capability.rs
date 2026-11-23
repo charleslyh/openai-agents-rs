@@ -64,11 +64,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Watch the "tools offered" lines across the model calls: `query` is only offered once the
     // model has asked to load the `database` capability.
-    common::fmt::note("first run: the model sees the catalog, loads `database`, then queries");
+    common::fmt::print_note(
+        "first run: the model sees the catalog, loads `database`, then queries",
+    );
     let input = "How many customers are there? Look at the database.";
-    common::fmt::user(input);
+    common::fmt::print_user(input);
     let result = Runner::run(&agent, input, RunOptions::new()).await?;
-    common::fmt::final_output("Analyst", result.final_output_as_str().unwrap_or_default());
+    common::fmt::print_final_output("Analyst", result.final_output_as_str().unwrap_or_default());
 
     Ok(())
 }

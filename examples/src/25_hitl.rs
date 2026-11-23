@@ -66,7 +66,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .tools(vec![get_weather(), get_temperature_tool()]);
 
     let input = "What is the weather and temperature in Oakland?";
-    common::fmt::user(input);
+    common::fmt::print_user(input);
 
     // Two ways to handle the same pause. The default answers inside the run with a callback.
     // `HITL_MODE=persist` stops the run, saves it to a file and resumes it, which is the shape of
@@ -77,7 +77,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // `resolve_with` is called for every call that needs approval, and its answer decides
         // the call: `Run` executes it, `reject(..)` skips it and tells the model why.
         let options = RunOptions::new().resolve_with(|call| async move {
-            common::fmt::tool_request(&call.tool_name, None, &call.arguments);
+            common::fmt::print_tool_request(&call.tool_name, None, &call.arguments);
             match common::confirm("Do you approve this tool call?") {
                 Ok(true) => ToolResolution::Run,
                 _ => ToolResolution::reject("The user rejected this tool call."),
@@ -86,7 +86,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Runner::run(&agent, input, options).await?
     };
 
-    common::fmt::final_output(
+    common::fmt::print_final_output(
         "Weather Assistant",
         result.final_output_as_str().unwrap_or_default(),
     );
@@ -102,7 +102,7 @@ async fn run_with_saved_state(
     let path = Path::new(".cache/agent_patterns/human_in_the_loop/result.json");
 
     while result.is_interrupted() {
-        common::fmt::note("run interrupted - tool approval required");
+        common::fmt::print_note("run interrupted - tool approval required");
 
         // `to_state` captures the paused run. It is plain data, so it can be written to disk.
         let mut state = result.to_state()?;
@@ -110,30 +110,30 @@ async fn run_with_saved_state(
             std::fs::create_dir_all(parent)?;
         }
         std::fs::write(path, serde_json::to_string_pretty(&state.to_json())?)?;
-        common::fmt::note(&format!("state saved to {}", path.display()));
+        common::fmt::print_note(&format!("state saved to {}", path.display()));
 
-        common::fmt::note(&format!("loading state from {}", path.display()));
+        common::fmt::print_note(&format!("loading state from {}", path.display()));
         let stored: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
         // Rebuilding the state needs the agent, because the state refers to it by name and the
         // agent's tools and model are not stored.
         state = RunState::from_json(&agent.name, stored)?;
 
         for interruption in result.interruptions.clone() {
-            common::fmt::tool_request(
+            common::fmt::print_tool_request(
                 &interruption.tool_name,
                 Some(&interruption.call_id),
                 &interruption.arguments,
             );
             if common::confirm("\nDo you approve this tool call?")? {
-                common::fmt::note(&format!("approved: {}", interruption.tool_name));
+                common::fmt::print_note(&format!("approved: {}", interruption.tool_name));
                 state.approve(&interruption, false);
             } else {
-                common::fmt::note(&format!("rejected: {}", interruption.tool_name));
+                common::fmt::print_note(&format!("rejected: {}", interruption.tool_name));
                 state.reject(&interruption, false, None);
             }
         }
 
-        common::fmt::note("resuming agent execution");
+        common::fmt::print_note("resuming agent execution");
         result = Runner::run_state(agent, state, RunOptions::new()).await?;
     }
     Ok(result)

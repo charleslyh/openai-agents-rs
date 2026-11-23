@@ -19,7 +19,8 @@
 //! Labels are colored when stdout is a terminal (`NO_COLOR` disables, `FORCE_COLOR` enables),
 //! reasoning content is dimmed, and JSON payloads are pretty-printed with matching indentation.
 //! [`Printer`] is the stateful form used for streaming; the free functions cover one-shot prints
-//! from places that do not own a printer (tool functions, simple `Runner::run` examples).
+//! from places that do not own a printer (tool functions, simple `Runner::run` examples). Free
+//! functions use a `print_` prefix; `Printer` methods keep the short names.
 
 use std::io::{self, IsTerminal, Write};
 
@@ -355,40 +356,44 @@ impl<W: Write> Printer<W> {
 }
 
 /// Print one user input block.
-pub fn user(text: &str) {
+pub fn print_user(text: &str) {
     let _ = Printer::new("").user(text);
 }
 
 /// Print the agent's final answer as one text block.
-pub fn final_output(agent: &str, output: &str) {
+pub fn print_final_output(agent: &str, output: &str) {
     let _ = Printer::new(agent).text(output);
 }
 
 /// Print a short status line.
-pub fn note(text: &str) {
+pub fn print_note(text: &str) {
     let _ = Printer::new("").note(text);
 }
 
 /// Print a tool-call request from a place that has no printer (e.g. a tool function).
-pub fn tool_request<'a>(name: &str, call_id: Option<&str>, arguments: impl Into<Payload<'a>>) {
+pub fn print_tool_request<'a>(
+    name: &str,
+    call_id: Option<&str>,
+    arguments: impl Into<Payload<'a>>,
+) {
     let _ = Printer::new("").tool_request(name, call_id, arguments);
 }
 
 /// Print a tool-call result from a place that has no printer (e.g. a tool function).
-pub fn tool_result<'a>(name: &str, call_id: Option<&str>, output: impl Into<Payload<'a>>) {
+pub fn print_tool_result<'a>(name: &str, call_id: Option<&str>, output: impl Into<Payload<'a>>) {
     let _ = Printer::new("").tool_result(name, call_id, output);
 }
 
 /// Print a completed run: user input, agent header and every transcript item in order.
-pub fn transcript(agent: &str, input: &str, result: &RunResult) {
+pub fn print_transcript(agent: &str, input: &str, result: &RunResult) {
     let mut printer = Printer::new(agent);
-    let printed = print_transcript(&mut printer, input, result);
+    let printed = write_transcript(&mut printer, input, result);
     if let Err(error) = printed {
-        note(&format!("could not format the transcript: {error}"));
+        print_note(&format!("could not format the transcript: {error}"));
     }
 }
 
-fn print_transcript<W: Write>(
+fn write_transcript<W: Write>(
     printer: &mut Printer<W>,
     input: &str,
     result: &RunResult,

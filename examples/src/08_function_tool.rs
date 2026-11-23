@@ -16,7 +16,7 @@ use opai_agents::{function_tool, Agent, RunOptions, Runner};
 // the return value goes back to the model as the tool result. Async functions work the same.
 #[function_tool]
 async fn get_weather(city: String) -> String {
-    common::fmt::tool_request("get_weather", None, &serde_json::json!({ "city": city }));
+    common::fmt::print_tool_request("get_weather", None, &serde_json::json!({ "city": city }));
     format!("The weather in {city} is sunny with wind, 14-20C.")
 }
 
@@ -30,9 +30,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // One run can take several model turns: ask, call the tool, answer with its result.
     let input = "What's the weather in Tokyo?";
-    common::fmt::user(input);
+    common::fmt::print_user(input);
     let result = Runner::run(&agent, input, RunOptions::default()).await?;
-    common::fmt::final_output(
+    common::fmt::print_final_output(
         "Hello world",
         result.final_output_as_str().unwrap_or_default(),
     );

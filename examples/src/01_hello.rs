@@ -23,11 +23,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `Runner::run` calls the model and returns once the agent has produced its final output.
     // `RunOptions` holds per-run settings; the defaults are enough here.
     let input = "Tell me about recursion in programming.";
-    common::fmt::user(input);
+    common::fmt::print_user(input);
     let result = Runner::run(&agent, input, RunOptions::new()).await?;
 
     // The final output is a JSON value; `final_output_as_str` is the text view of it.
-    common::fmt::final_output(
+    common::fmt::print_final_output(
         "Assistant",
         result.final_output_as_str().unwrap_or_default(),
     );

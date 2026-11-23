@@ -74,14 +74,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .workflow_name(run_id.clone())
             .hooks(hub.recorder(run_id.clone()));
         let input = format!("Give me the city metrics for {city}.");
-        common::fmt::user(&input);
+        common::fmt::print_user(&input);
         let result = Runner::run(&agent, input, options).await?;
-        common::fmt::final_output("Ops", result.final_output_as_str().unwrap_or_default());
+        common::fmt::print_final_output("Ops", result.final_output_as_str().unwrap_or_default());
     }
 
     // The writers are behind: ask them to catch up before the process ends.
     link.flush();
-    common::fmt::note(&format!(
+    common::fmt::print_note(&format!(
         "sent; {} events could not be delivered",
         link.dropped()
     ));

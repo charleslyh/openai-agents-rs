@@ -31,7 +31,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // `run_streamed` starts the run in the background and returns a handle at once; events arrive
     // as the model produces them instead of after the whole run.
-    common::fmt::user("Hello");
+    common::fmt::print_user("Hello");
     let mut streamed = Runner::run_streamed(agent, "Hello", RunOptions::default());
 
     // The printer (see `common/stream.rs`) shows which event kinds exist: raw text deltas and

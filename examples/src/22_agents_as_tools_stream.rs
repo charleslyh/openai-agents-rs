@@ -57,7 +57,7 @@ fn translator(
                     // A heading where a nested run starts, then its text as it arrives.
                     if *last != update.tool_call_id {
                         *last = update.tool_call_id.clone();
-                        common::fmt::note(&format!(
+                        common::fmt::print_note(&format!(
                             "{} via {}",
                             update.agent_name, update.tool_name
                         ));
@@ -88,10 +88,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ]);
 
     let input = common::example_input("Translate 'Hello, world!' to French and Spanish.");
-    common::fmt::user(&input);
+    common::fmt::print_user(&input);
     let result = Runner::run(&orchestrator, input, RunOptions::default()).await?;
 
-    common::fmt::final_output(
+    common::fmt::print_final_output(
         "orchestrator_agent",
         result.final_output_as_str().unwrap_or_default(),
     );

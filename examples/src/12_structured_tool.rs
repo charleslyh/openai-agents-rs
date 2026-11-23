@@ -127,7 +127,7 @@ impl TypedTool for RefundTool {
         let refund = payments.refund(&args.order_id, cents, args.reason);
         if refund.executed {
             let n = self.issued.fetch_add(1, Ordering::Relaxed) + 1;
-            common::fmt::note(&format!("refunds issued by this tool so far: {n}"));
+            common::fmt::print_note(&format!("refunds issued by this tool so far: {n}"));
         }
         Ok(refund)
     }
@@ -183,15 +183,15 @@ impl ToolMiddleware for Audit {
         let n = self.calls.fetch_add(1, Ordering::Relaxed) + 1;
         let call_id = format!("audit-{n}");
         let tool_name = ctx.tool_name.clone();
-        common::fmt::tool_request(&tool_name, Some(&call_id), &ctx.tool_arguments);
+        common::fmt::print_tool_request(&tool_name, Some(&call_id), &ctx.tool_arguments);
         let result = next(ctx).await;
         match &result {
             Ok(out) => {
                 if let Some(value) = out.value() {
-                    common::fmt::tool_result(&tool_name, Some(&call_id), value);
+                    common::fmt::print_tool_result(&tool_name, Some(&call_id), value);
                 }
             }
-            Err(error) => common::fmt::note(&format!("tool call failed: {error}")),
+            Err(error) => common::fmt::print_note(&format!("tool call failed: {error}")),
         }
         result
     }
@@ -225,8 +225,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let input = std::env::args()
         .nth(1)
         .unwrap_or_else(|| "Please refund order A-1001, the box arrived damaged.".to_string());
-    common::fmt::user(&input);
+    common::fmt::print_user(&input);
     let result = Runner::run(&agent, input, options).await?;
-    common::fmt::final_output("Support", result.final_output_as_str().unwrap_or_default());
+    common::fmt::print_final_output("Support", result.final_output_as_str().unwrap_or_default());
     Ok(())
 }

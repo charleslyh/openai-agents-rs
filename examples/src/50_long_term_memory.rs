@@ -95,11 +95,11 @@ async fn offloading() -> Result<(), Box<dyn std::error::Error>> {
         RunOptions::new().session(session),
     )
     .await?;
-    common::fmt::note(&format!(
+    common::fmt::print_note(&format!(
         "tool result the model saw: {}",
         tool_result(&model)
     ));
-    common::fmt::final_output(
+    common::fmt::print_final_output(
         "Assistant",
         result.final_output_as_str().unwrap_or_default(),
     );

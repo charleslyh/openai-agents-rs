@@ -26,7 +26,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .model(common::model()?);
 
     let input = "Write a 200 word story about a lighthouse.";
-    common::fmt::user(input);
+    common::fmt::print_user(input);
     let mut streamed = Runner::run_streamed(agent, input, RunOptions::default())
         // Without this, dropping the handle would leave the run going in the background (and
         // billing you). With it, abandoning the handle stops the run too.
@@ -45,7 +45,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let deltas = printer.text_deltas;
 
     // A cancelled run is not an error: it ends normally and reports that it was cancelled.
-    common::fmt::note(&format!(
+    common::fmt::print_note(&format!(
         "cancelled={} complete={} (after {deltas} deltas)",
         streamed.is_cancelled(),
         streamed.is_complete()

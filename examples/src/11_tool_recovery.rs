@@ -37,7 +37,7 @@ fn flaky_inventory() -> FunctionTool {
             let calls = Arc::clone(&calls);
             async move {
                 let n = calls.fetch_add(1, Ordering::SeqCst) + 1;
-                common::fmt::tool_request(
+                common::fmt::print_tool_request(
                     "flaky_inventory",
                     None,
                     &serde_json::json!({ "item": item }),
@@ -66,7 +66,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let input = "Check warehouse inventory for widget A.";
     let result = Runner::run(&agent, input, RunOptions::default()).await?;
-    common::fmt::user(input);
-    common::fmt::final_output("Ops", result.final_output_as_str().unwrap_or_default());
+    common::fmt::print_user(input);
+    common::fmt::print_final_output("Ops", result.final_output_as_str().unwrap_or_default());
     Ok(())
 }

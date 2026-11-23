@@ -104,8 +104,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
 
     let input = "Which scenes does the project have, and can the researcher see the hub?";
-    common::fmt::user(input);
+    common::fmt::print_user(input);
     let result = Runner::run(&desk, input, options).await?;
-    common::fmt::final_output("desk", result.final_output_as_str().unwrap_or_default());
+    common::fmt::print_final_output("desk", result.final_output_as_str().unwrap_or_default());
     Ok(())
 }

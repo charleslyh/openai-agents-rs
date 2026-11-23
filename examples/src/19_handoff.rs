@@ -34,12 +34,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .handoffs(vec![handoff(billing)]);
 
     let input = common::example_input("What do I owe on my last invoice?");
-    common::fmt::user(&input);
+    common::fmt::print_user(&input);
     let result = Runner::run(&triage, input, RunOptions::default()).await?;
 
     // After a handoff, the agent that produced the answer is not the one you started with.
-    common::fmt::note(&format!("last agent: {}", result.last_agent_name));
-    common::fmt::final_output(
+    common::fmt::print_note(&format!("last agent: {}", result.last_agent_name));
+    common::fmt::print_final_output(
         &result.last_agent_name,
         result.final_output_as_str().unwrap_or_default(),
     );

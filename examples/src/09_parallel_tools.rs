@@ -46,6 +46,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // about 0.5 s instead of 1 s.
     let input = "Compare the weather in Paris and Tokyo.";
     let result = Runner::run(&agent, input, options).await?;
-    common::fmt::transcript("Weather", input, &result);
+    common::fmt::print_transcript("Weather", input, &result);
     Ok(())
 }
