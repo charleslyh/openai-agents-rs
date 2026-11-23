@@ -686,17 +686,22 @@ pub fn user(text: &str) {
     let _ = Printer::new("").user(text);
 }
 
-/// Print the agent's final answer as one text block.
+/// Print the run's reasoning and its final answer.
 ///
 /// The header uses `last_agent_name`, which is the agent that actually produced the answer after
-/// any handoff. The text comes from the run: `final_output_as_str()` for plain text, pretty JSON
-/// for structured output, and nothing for an interrupted run's `null`.
+/// any handoff. The answer comes from the run: `final_output_as_str()` for plain text, pretty JSON
+/// for structured output, and nothing for an interrupted run's `null`. Reasoning items from
+/// `new_items` are printed before it, so examples that show only the answer still print thinking.
 pub fn final_output(result: &RunResult) {
     let output = match result.final_output_as_str() {
         Some(text) => text.to_string(),
         None => structured_output_text(&result.final_output),
     };
-    let _ = Printer::new(result.last_agent_name.as_str()).text(&output);
+    let mut printer = Printer::new(result.last_agent_name.as_str());
+    for item in &result.new_items {
+        let _ = write_reasoning_item(&mut printer, item);
+    }
+    let _ = printer.text(&output);
 }
 
 fn structured_output_text(value: &Value) -> String {
@@ -870,12 +875,7 @@ fn write_items<W: Write>(printer: &mut Printer<W>, items: &[RunItem]) -> io::Res
             saw_tool = false;
         }
         match item {
-            RunItem::Reasoning(_) => {
-                let text = reasoning_text(item);
-                if !text.is_empty() {
-                    printer.reasoning(&text)?;
-                }
-            }
+            RunItem::Reasoning(_) => write_reasoning_item(printer, item)?,
             RunItem::ToolCall(call) => {
                 let (name, arguments, call_id) = tool_call_parts(&call.raw_item);
                 printer.tool_request(&name, Some(&call_id), &arguments)?;
@@ -903,6 +903,18 @@ fn write_items<W: Write>(printer: &mut Printer<W>, items: &[RunItem]) -> io::Res
 /// Text of a completed reasoning item, whatever shape the provider used to store it.
 pub(crate) fn reasoning_text(item: &RunItem) -> String {
     item_text(item.raw_item())
+}
+
+/// Print one item's reasoning text, if it is a reasoning item with content. Shared by full
+/// transcripts and by [`final_output`], which prints only reasoning plus the answer.
+fn write_reasoning_item<W: Write>(printer: &mut Printer<W>, item: &RunItem) -> io::Result<()> {
+    if let RunItem::Reasoning(_) = item {
+        let text = reasoning_text(item);
+        if !text.is_empty() {
+            printer.reasoning(&text)?;
+        }
+    }
+    Ok(())
 }
 
 fn tool_call_parts(value: &Value) -> (String, String, String) {
@@ -1318,6 +1330,40 @@ mod tests {
         assert_eq!(
             history_summary(entries.len(), items.len()),
             "6 stored items"
+        );
+    }
+
+    #[test]
+    fn answer_layout_prints_reasoning_and_is_unchanged_without_it() {
+        let with_reasoning = printed("A", |p| {
+            let items = vec![
+                RunItem::Reasoning(ReasoningItem {
+                    agent_name: "A".into(),
+                    raw_item: json!({"type": "reasoning", "summary": [{"text": "plan"}]}),
+                }),
+                RunItem::Message(MessageOutputItem {
+                    agent_name: "A".into(),
+                    raw_item: ItemHelpers::text_message("answer"),
+                }),
+            ];
+            for item in &items {
+                write_reasoning_item(p, item).unwrap();
+            }
+            p.text("answer").unwrap();
+        });
+        assert_eq!(
+            with_reasoning,
+            concat!(
+                "[agent(A)]\n",
+                "    [1][reasoning]\n",
+                "        plan\n",
+                "    [1][text]\n",
+                "        answer\n",
+            )
+        );
+        assert_eq!(
+            printed("A", |p| p.text("answer").unwrap()),
+            "[agent(A)]\n    [1][text]\n        answer\n"
         );
     }
 }
