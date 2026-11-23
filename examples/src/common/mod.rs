@@ -21,6 +21,10 @@ use opai_agents::{
     OpenAIResponsesModel,
 };
 
+/// Name of the agent in the session examples. Stored-history snapshots reuse it so their
+/// `[agent(name)]` header reads exactly like the header of a live transcript.
+pub const SESSION_AGENT_NAME: &str = "Assistant";
+
 /// Which OpenAI HTTP API to use for examples.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExampleApi {

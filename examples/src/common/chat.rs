@@ -12,7 +12,7 @@ use super::print;
 /// A fresh agent. Nothing about it is stored: the history lives in the session, so a new
 /// agent given the same session continues the same session.
 pub fn agent() -> Result<Agent, Box<dyn std::error::Error>> {
-    Ok(Agent::new("Assistant")
+    Ok(Agent::new(super::SESSION_AGENT_NAME)
         .instructions("Answer in one short sentence, using the conversation so far.")
         .model(super::model_or_offline()?))
 }

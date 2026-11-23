@@ -23,9 +23,10 @@
 //! written as `[index][tool][name][id] request/respond`. A response usually carries only the
 //! `call_id`, so the printer remembers `call_id -> name` from the requests and resolves it.
 //! A single-line note shares its header but starts its text at the 8-space body column
-//! (`[note]  text`); multi-line notes keep the indented block. Stored-history notes tag the label
-//! and each role with colored `[tag]` prefixes, so a snapshot line never reads like a bare
-//! `user:` / `assistant:` message.
+//! (`[note]  text`); multi-line notes keep the indented block. Every `[user]` / `[agent(name)]`
+//! block goes through one shared writer parameterised by [`RoleStyle`]: a transcript keeps the
+//! text on indented lines below its header, while a stored-history snapshot puts it inline at one
+//! aligned column and folds it into a single trimmed line with ellipsis markers.
 //! Long lines wrap at `COLUMNS` (120 by
 //! default) with a matching continuation indent, so terminal wrapping cannot push the text back
 //! to column zero; [`Printer::wrap_width`] overrides it.
@@ -52,6 +53,70 @@ fn terminal_width() -> usize {
         .and_then(|value| value.parse().ok())
         .filter(|width| *width >= 20)
         .unwrap_or(120)
+}
+
+/// Layout of one `[user]` / `[agent(name)]` block.
+///
+/// Every role header and its text are written through one shared path, so a live transcript and
+/// a stored-history snapshot differ only in these options. The default is the transcript layout:
+/// the header on its own line, the full text on indented lines below it.
+#[derive(Clone, Copy)]
+pub struct RoleStyle {
+    /// Prefix before the header and before every body or continuation line.
+    pub indent: &'static str,
+    /// Keep the text on the header line instead of starting a new body line.
+    pub inline: bool,
+    /// Column at which inline text starts; `0` means one space after the header. Pass the widest
+    /// header of a group to line up all of their contents.
+    pub content_column: usize,
+    /// Fold the text into one line and trim it with `ellipsis` markers.
+    pub one_line: bool,
+    /// Max visible characters of the folded text; `0` derives it from the wrap width.
+    pub max_width: usize,
+    /// Marker inserted at every folded line break and at the trim point.
+    pub ellipsis: &'static str,
+}
+
+impl Default for RoleStyle {
+    fn default() -> Self {
+        Self {
+            indent: "",
+            inline: false,
+            content_column: 0,
+            one_line: false,
+            max_width: 0,
+            ellipsis: "...",
+        }
+    }
+}
+
+/// Fold text into one line. Each folded break leaves an ellipsis, and an over-long result is
+/// trimmed with another one, so a long stored message stays on one line while still marking
+/// every place where content was dropped.
+fn one_line_text(text: &str, style: &RoleStyle, available: usize) -> String {
+    let mut folded = String::new();
+    for (index, line) in text
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .enumerate()
+    {
+        if index > 0 {
+            folded.push_str(style.ellipsis);
+        }
+        folded.push_str(line);
+    }
+    let budget = if style.max_width > 0 {
+        style.max_width
+    } else {
+        available
+    };
+    if budget == 0 || folded.chars().count() <= budget {
+        return folded;
+    }
+    let keep = budget.saturating_sub(style.ellipsis.chars().count());
+    let head: String = folded.chars().take(keep).collect();
+    format!("{head}{}", style.ellipsis)
 }
 
 #[derive(Clone, Copy)]
@@ -198,7 +263,8 @@ pub struct Printer<W: Write> {
     section: Option<Section>,
     width: usize,
     column: usize,
-    indent: &'static str,
+    /// Continuation indent for wrapped lines; owned so a `RoleStyle` can compose its own prefix.
+    indent: String,
     /// Tool-call entries wait here until the tool phase ends, so request markers stay together
     /// and respond markers stay together.
     pending_tools: Vec<ToolEntry>,
@@ -227,7 +293,7 @@ impl<W: Write> Printer<W> {
             section: None,
             width: terminal_width(),
             column: 0,
-            indent: BODY_INDENT,
+            indent: BODY_INDENT.to_string(),
             pending_tools: Vec::new(),
             tool_names: HashMap::new(),
         }
@@ -272,9 +338,20 @@ impl<W: Write> Printer<W> {
 
     /// Print a user input block (not part of a turn).
     pub fn user(&mut self, text: &str) -> io::Result<()> {
-        self.close_section()?;
-        self.role("user", self.palette.role)?;
-        self.body(text)
+        self.user_styled(text, &RoleStyle::default())
+    }
+
+    /// Print a user input block with a custom layout.
+    pub fn user_styled(&mut self, text: &str, style: &RoleStyle) -> io::Result<()> {
+        self.role_styled("user", text, style)
+    }
+
+    /// Print one `[label]` block (header + text) with a custom layout.
+    ///
+    /// Stored-history snapshots use this for their `[user]` and `[agent(name)]` entries, so they
+    /// share the transcript's labels and writer instead of inventing a second tag format.
+    pub fn role_styled(&mut self, label: &str, text: &str, style: &RoleStyle) -> io::Result<()> {
+        self.role_block(label, self.palette.role, Some(text), style)
     }
 
     /// Print (once per agent) the header that contains the following turn blocks.
@@ -357,64 +434,99 @@ impl<W: Write> Printer<W> {
                 "{}[note]{}  ",
                 self.palette.note, self.palette.reset
             )?;
-            self.indent = BODY_INDENT;
+            self.indent = BODY_INDENT.to_string();
             self.column = BODY_INDENT.len();
             self.write_wrapped(line)?;
             writeln!(self.out)?;
             self.column = 0;
             return self.out.flush();
         }
-        self.role("note", self.palette.note)?;
-        self.body(text)
+        self.role_block("note", self.palette.note, Some(text), &RoleStyle::default())
     }
 
-    /// Print a note whose lines each begin with a colored `[tag]`.
-    ///
-    /// The label line uses `label` (note color), while the detail lines carry their own tags
-    /// (role color). Tags make a stored-history snapshot read as printer metadata instead of
-    /// bare `user:` / `assistant:` text. ANSI escapes are written outside [`write_wrapped`], so
-    /// they never count as visible columns or get split across a wrapped line.
-    pub fn tagged_note(
-        &mut self,
-        label: &str,
-        summary: &str,
-        items: &[(&str, &str)],
-    ) -> io::Result<()> {
+    /// Print a one-line note that tags its subject, e.g. `[note]  [stored] 4 stored items`.
+    pub fn note_tag(&mut self, label: &str, summary: &str) -> io::Result<()> {
         self.close_section()?;
         let palette = self.palette;
-        if items.is_empty() {
-            write!(self.out, "{}[note]{}  ", palette.note, palette.reset)?;
-            self.indent = BODY_INDENT;
-            self.column = BODY_INDENT.len();
-            self.tag(label, palette.note)?;
-            self.write_wrapped(summary)?;
-            writeln!(self.out)?;
-            self.column = 0;
-            return self.out.flush();
-        }
-        self.role("note", palette.note)?;
-        self.tagged_line(label, palette.note, summary)?;
-        for (tag, text) in items {
-            self.tagged_line(tag, palette.role, text)?;
-        }
+        write!(self.out, "{}[note]{}  ", palette.note, palette.reset)?;
+        self.indent = BODY_INDENT.to_string();
+        self.column = BODY_INDENT.len();
+        self.write_tag(label, palette.note)?;
+        self.out.write_all(b" ")?;
+        self.column += 1;
+        self.write_wrapped(summary)?;
+        writeln!(self.out)?;
         self.column = 0;
         self.out.flush()
     }
 
-    /// Write a colored `[tag] ` prefix and account for its visible width.
-    fn tag(&mut self, tag: &str, color: &str) -> io::Result<()> {
-        write!(self.out, "{color}[{tag}]{} ", self.palette.reset)?;
-        self.column += tag.chars().count() + 3;
+    /// Write a colored `[label]` and account for its visible width. Shared by role blocks and
+    /// tagged notes; ANSI escapes stay outside `write_wrapped`, so they never count as columns.
+    fn write_tag(&mut self, label: &str, color: &str) -> io::Result<()> {
+        write!(self.out, "{color}[{label}]{}", self.palette.reset)?;
+        self.column += label.chars().count() + 2;
         Ok(())
     }
 
-    fn tagged_line(&mut self, tag: &str, color: &str, text: &str) -> io::Result<()> {
-        self.out.write_all(BODY_INDENT.as_bytes())?;
-        self.indent = BODY_INDENT;
-        self.column = BODY_INDENT.len();
-        self.tag(tag, color)?;
-        self.write_wrapped(text)?;
-        writeln!(self.out)
+    /// The single writer behind `user`, `agent`, `note` and stored-history snapshots.
+    ///
+    /// `text: None` prints only the header (an agent header has no text of its own). `style`
+    /// decides the prefix, whether the text shares the header line, which column it starts at,
+    /// and whether it is folded into one trimmed line.
+    fn role_block(
+        &mut self,
+        label: &str,
+        color: &str,
+        text: Option<&str>,
+        style: &RoleStyle,
+    ) -> io::Result<()> {
+        self.close_section()?;
+        self.indent = style.indent.to_string();
+        self.column = style.indent.len();
+        self.out.write_all(style.indent.as_bytes())?;
+        self.write_tag(label, color)?;
+        let header_column = self.column;
+        match text {
+            None => {
+                writeln!(self.out)?;
+                self.column = 0;
+            }
+            Some(text) if style.inline => {
+                let column = style.content_column.max(header_column + 1);
+                for _ in header_column..column {
+                    self.out.write_all(b" ")?;
+                }
+                self.column = column;
+                self.indent = " ".repeat(column);
+                let available = self.width.saturating_sub(1).max(10).saturating_sub(column);
+                let rendered = if style.one_line {
+                    one_line_text(text, style, available)
+                } else {
+                    text.to_string()
+                };
+                self.write_wrapped(&rendered)?;
+                writeln!(self.out)?;
+                self.column = 0;
+            }
+            Some(text) => {
+                writeln!(self.out)?;
+                self.column = 0;
+                let body_indent = format!("{}{}", style.indent, BODY_INDENT);
+                if style.one_line {
+                    let available = self
+                        .width
+                        .saturating_sub(1)
+                        .max(10)
+                        .saturating_sub(body_indent.len());
+                    self.write_line(&one_line_text(text, style, available), &body_indent)?;
+                } else {
+                    for line in text.lines() {
+                        self.write_line(line, &body_indent)?;
+                    }
+                }
+            }
+        }
+        self.out.flush()
     }
 
     /// Open a streaming block for deltas. Calling it again with the same section is a no-op.
@@ -429,7 +541,7 @@ impl<W: Write> Printer<W> {
         };
         self.marker(&format!("[{}][{label}]", self.turn), color)?;
         self.out.write_all(BODY_INDENT.as_bytes())?;
-        self.indent = BODY_INDENT;
+        self.indent = BODY_INDENT.to_string();
         self.column = BODY_INDENT.len();
         if section == Section::Reasoning {
             self.out.write_all(self.palette.dim.as_bytes())?;
@@ -461,7 +573,8 @@ impl<W: Write> Printer<W> {
             return Ok(());
         }
         if !self.agent_printed {
-            self.role(&format!("agent({})", self.agent), self.palette.role)?;
+            let label = format!("agent({})", self.agent);
+            self.role_block(&label, self.palette.role, None, &RoleStyle::default())?;
             self.agent_printed = true;
         }
         Ok(())
@@ -514,29 +627,16 @@ impl<W: Write> Printer<W> {
         self.out.flush()
     }
 
-    fn role(&mut self, label: &str, color: &str) -> io::Result<()> {
-        writeln!(self.out, "{color}[{label}]{}", self.palette.reset)?;
-        self.column = 0;
-        Ok(())
-    }
-
     fn marker(&mut self, label: &str, color: &str) -> io::Result<()> {
         writeln!(self.out, "{INDENT}{color}{label}{}", self.palette.reset)?;
         self.column = 0;
         Ok(())
     }
 
-    fn body(&mut self, text: &str) -> io::Result<()> {
-        for line in text.lines() {
-            self.write_line(line, BODY_INDENT)?;
-        }
-        Ok(())
-    }
-
     /// Write one logical line, wrapping long content with the same indent on continuation lines.
-    fn write_line(&mut self, text: &str, indent: &'static str) -> io::Result<()> {
+    fn write_line(&mut self, text: &str, indent: &str) -> io::Result<()> {
         self.out.write_all(indent.as_bytes())?;
-        self.indent = indent;
+        self.indent = indent.to_string();
         self.column = indent.len();
         self.write_wrapped(text)?;
         writeln!(self.out)
@@ -625,33 +725,55 @@ pub fn tool_respond<'a>(name: &str, call_id: Option<&str>, output: impl Into<Pay
     let _ = printer.finish();
 }
 
-/// Print the readable part of a session's stored history as a compact, tagged note block.
+/// Print the readable part of a session's stored history through the shared `[user]` /
+/// `[agent(name)]` blocks.
 ///
 /// Unlike [`transcript`], this reads stored history (possibly across many runs) rather than the
-/// new items of one run. The label and every stored role are printed as colored `[tag]` prefixes,
-/// so a snapshot line cannot be mistaken for a bare `user:` / `assistant:` message. A reasoning
-/// item stores only its `summary`, so it has no text to print and is skipped; the label then
-/// reports both the number of lines shown and the number of items actually stored.
+/// new items of one run. The blocks are indented under one tagged note, their text starts at one
+/// aligned column, and long messages are folded into one trimmed line. A reasoning item stores
+/// only its `summary`, so it has no text to print and is skipped; the label reports both the
+/// number of lines shown and the number of items actually stored.
 pub async fn history(
     session: &Arc<dyn Session>,
     label: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let items = session.get_items(None).await?;
-    let mut roles: Vec<(String, String)> = Vec::new();
+    let mut entries: Vec<(String, String)> = Vec::new();
     for item in &items {
         let (role, text) = stored_item_text(item);
         if !text.is_empty() {
-            roles.push((role, text));
+            entries.push((history_header(&role), text));
         }
     }
-    let tagged: Vec<(&str, &str)> = roles
+    let summary = history_summary(entries.len(), items.len());
+    let widest = entries
         .iter()
-        .map(|(role, text)| (role.as_str(), text.as_str()))
-        .collect();
-    let summary = history_summary(tagged.len(), items.len());
+        .map(|(header, _)| header.chars().count())
+        .max()
+        .unwrap_or(0);
+    // indent + "[" + widest label + "]" + one separating space
+    let style = RoleStyle {
+        indent: BODY_INDENT,
+        inline: true,
+        content_column: BODY_INDENT.len() + widest + 3,
+        one_line: true,
+        ..Default::default()
+    };
     let mut printer = Printer::new("");
-    printer.tagged_note(label, &summary, &tagged)?;
+    printer.note_tag(label, &summary)?;
+    for (header, text) in &entries {
+        printer.role_styled(header, text, &style)?;
+    }
     Ok(())
+}
+
+/// Stored `assistant` messages use the same header (and the same agent name) as a live block.
+fn history_header(role: &str) -> String {
+    if role == "assistant" {
+        format!("agent({})", super::SESSION_AGENT_NAME)
+    } else {
+        role.to_string()
+    }
 }
 
 /// Count only the lines that are actually printed, while keeping the skipped items visible.
@@ -983,42 +1105,117 @@ mod tests {
     }
 
     #[test]
-    fn tagged_notes_mark_the_label_and_roles_instead_of_plain_colon_lines() {
+    fn history_style_aligns_user_and_agent_contents() {
+        let style = RoleStyle {
+            indent: BODY_INDENT,
+            inline: true,
+            content_column: 27,
+            one_line: true,
+            ..Default::default()
+        };
         let output = printed("", |p| {
-            p.tagged_note(
-                "stored",
-                "2 stored items",
-                &[("user", "My name is Mina."), ("assistant", "Hello Mina.")],
-            )
-            .unwrap();
-            p.tagged_note("restored", "0 stored items", &[]).unwrap();
+            p.note_tag("stored", "4 shown of 6 stored items").unwrap();
+            p.user_styled("My name is Mina.", &style).unwrap();
+            p.role_styled("agent(Assistant)", "Hello Mina.", &style)
+                .unwrap();
         });
-        assert!(output.contains("[note]\n        [stored] 2 stored items\n"));
-        assert!(output.contains("        [user] My name is Mina.\n"));
-        assert!(output.contains("        [assistant] Hello Mina.\n"));
-        assert!(output.contains("[note]  [restored] 0 stored items\n"));
-        assert!(!output.contains("stored:"));
+        assert!(output.contains("[note]  [stored] 4 shown of 6 stored items\n"));
+        assert_eq!(history_header("assistant"), "agent(Assistant)");
+        assert_eq!(history_header("user"), "user");
+        let lines: Vec<&str> = output.lines().collect();
+        let user = lines.iter().find(|line| line.contains("[user]")).unwrap();
+        let agent = lines
+            .iter()
+            .find(|line| line.contains("[agent(Assistant)]"))
+            .unwrap();
+        assert!(user.starts_with(BODY_INDENT));
+        assert!(agent.starts_with(BODY_INDENT));
+        assert_eq!(
+            user.find("My name").unwrap(),
+            agent.find("Hello Mina").unwrap()
+        );
+        assert!(!output.contains("[assistant]"));
         assert!(!output.contains("user:"));
     }
 
     #[test]
-    fn tagged_note_colors_the_label_and_role_tags() {
+    fn note_tag_and_role_styled_color_the_labels() {
         let mut printer = Printer::to(Vec::new(), "");
         printer.with_color();
         printer.wrap_width(80);
+        printer.note_tag("stored", "2 stored items").unwrap();
         printer
-            .tagged_note("stored", "2 stored items", &[("user", "My name is Mina.")])
+            .user_styled("My name is Mina.", &RoleStyle::default())
+            .unwrap();
+        printer
+            .role_styled("agent(Assistant)", "Hello Mina.", &RoleStyle::default())
             .unwrap();
         let output = String::from_utf8(printer.into_inner()).unwrap();
         assert!(output.contains(&format!("{}[note]{}", ANSI.note, ANSI.reset)));
-        assert!(output.contains(&format!(
-            "{}[stored]{} 2 stored items",
-            ANSI.note, ANSI.reset
-        )));
-        assert!(output.contains(&format!(
-            "{}[user]{} My name is Mina.",
-            ANSI.role, ANSI.reset
-        )));
+        assert!(output.contains(&format!("{}[stored]{}", ANSI.note, ANSI.reset)));
+        assert!(output.contains(&format!("{}[user]{}", ANSI.role, ANSI.reset)));
+        assert!(output.contains(&format!("{}[agent(Assistant)]{}", ANSI.role, ANSI.reset)));
+    }
+
+    #[test]
+    fn role_style_controls_whether_the_text_breaks_to_a_new_line() {
+        assert_eq!(
+            printed("", |p| p.user("hello").unwrap()),
+            "[user]\n        hello\n"
+        );
+        let inline = RoleStyle {
+            inline: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            printed("", |p| p.user_styled("hello", &inline).unwrap()),
+            "[user] hello\n"
+        );
+    }
+
+    #[test]
+    fn role_style_indent_prefixes_header_and_body() {
+        let style = RoleStyle {
+            indent: INDENT,
+            ..Default::default()
+        };
+        assert_eq!(
+            printed("", |p| p.user_styled("hello", &style).unwrap()),
+            "    [user]\n            hello\n"
+        );
+    }
+
+    #[test]
+    fn one_line_style_folds_breaks_and_trims_with_ellipses() {
+        let trim = RoleStyle {
+            one_line: true,
+            max_width: 20,
+            ..Default::default()
+        };
+        assert_eq!(
+            one_line_text("first line\nsecond line\n0123456789abcdefghij", &trim, 0),
+            "first line...seco..."
+        );
+        let derived = RoleStyle {
+            one_line: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            one_line_text("0123456789abcdefghij", &derived, 8),
+            "01234..."
+        );
+        let output = printed("", |p| {
+            p.user_styled(
+                "first line\nsecond line",
+                &RoleStyle {
+                    one_line: true,
+                    max_width: 40,
+                    ..Default::default()
+                },
+            )
+            .unwrap()
+        });
+        assert_eq!(output, "[user]\n        first line...second line\n");
     }
 
     #[test]
