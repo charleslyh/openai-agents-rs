@@ -120,10 +120,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ => None,
         })
         .collect();
+    let mut printer = common::fmt::Printer::new("Assistant");
     for ((name, args, why), output) in calls.iter().zip(outputs) {
-        common::fmt::tool_request(name, None, args);
-        common::fmt::tool_result(name, None, output);
-        common::fmt::note(why);
+        printer.tool_request(name, None, args)?;
+        printer.tool_result(name, None, output)?;
+        printer.note(why)?;
     }
 
     // The model only sees a generic failure for a refused call, so the reason does not leak.
