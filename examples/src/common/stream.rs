@@ -1,29 +1,29 @@
 //! Printing a streamed run to the terminal, shared by the streaming examples.
 //!
-//! [`Printer::feed`] takes each [`StreamEvent`] and prints what a person wants to read: thinking
-//! and answer text as they arrive (a typewriter), and one line for each agent change and tool
-//! call. An example keeps only what is its own, such as cancelling after a number of deltas.
+//! [`Printer::feed`] takes each [`StreamEvent`] and prints what a person wants to read in the
+//! shared transcript blocks: thinking and answer text as they arrive (a typewriter), plus a block
+//! for each agent change and tool call. An example keeps only what is its own, such as cancelling
+//! after a number of deltas.
 
-use std::io::{self, Write};
+use std::io;
 
 use opai_agents::model::wire_events::{self, WireEvent};
 use opai_agents::{ItemHelpers, RunItem, RunItemStreamName, StreamEvent};
 
-/// What is being printed at the moment, so a heading appears once where it starts.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Section {
-    None,
-    Reasoning,
-    Message,
-}
+use super::fmt::{self, Section};
 
-/// Prints a stream of events and counts what went by.
+/// Prints a stream of events in the shared transcript format and counts what went by.
 pub struct Printer {
-    section: Section,
+    out: fmt::Printer<io::Stdout>,
+    agent: String,
     /// Whether the current model call's answer arrived as deltas (so it is not printed again whole).
     streamed_text: bool,
-    /// Whether tool calls and agent changes get a line of their own.
+    /// Whether tool calls get a block of their own.
     show_steps: bool,
+    /// Whether a tool call happened since the last answer, so the next turn starts.
+    saw_tool: bool,
+    last_tool: String,
+    last_call_id: String,
     /// Characters of thinking seen so far.
     pub reasoning_chars: usize,
     /// Text deltas of the answer seen so far.
@@ -31,12 +31,16 @@ pub struct Printer {
 }
 
 impl Printer {
-    /// Print thinking, answer text, agent changes and tool calls.
+    /// Print thinking, answer text and tool calls.
     pub fn new() -> Self {
         Self {
-            section: Section::None,
+            out: fmt::Printer::new(""),
+            agent: String::new(),
             streamed_text: false,
             show_steps: true,
+            saw_tool: false,
+            last_tool: String::new(),
+            last_call_id: String::new(),
             reasoning_chars: 0,
             text_deltas: 0,
         }
@@ -56,59 +60,83 @@ impl Printer {
             StreamEvent::RawResponse { data } => match wire_events::parse(data) {
                 WireEvent::ReasoningSummaryTextDelta { delta, .. }
                 | WireEvent::ReasoningTextDelta { delta, .. } => {
-                    self.open(Section::Reasoning)?;
+                    self.ensure_agent(None)?;
+                    self.out.delta(Section::Reasoning, &delta)?;
                     self.reasoning_chars += delta.chars().count();
-                    print!("{delta}");
-                    io::stdout().flush()
+                    Ok(())
                 }
                 WireEvent::OutputTextDelta { delta, .. } => {
-                    self.open(Section::Message)?;
+                    self.ensure_agent(None)?;
+                    self.out.delta(Section::Text, &delta)?;
                     self.streamed_text = true;
                     self.text_deltas += 1;
-                    print!("{delta}");
-                    io::stdout().flush()
+                    Ok(())
                 }
                 _ => Ok(()),
             },
-            StreamEvent::AgentUpdated { agent_name } if self.show_steps => {
-                self.end()?;
-                println!("Agent updated: {agent_name}");
-                Ok(())
+            StreamEvent::AgentUpdated { agent_name } => {
+                self.out.finish()?;
+                self.agent = agent_name.clone();
+                self.out.agent(agent_name)
             }
-            StreamEvent::RunItem { name, item } if self.show_steps => self.step(name, item),
+            StreamEvent::RunItem { name, item } => self.step(name, item),
             _ => Ok(()),
         }
     }
 
     /// Close the line the last delta left open. Call it once the stream has ended.
     pub fn finish(&mut self) -> io::Result<()> {
-        self.end()
+        self.out.finish()
     }
 
     fn step(&mut self, name: &RunItemStreamName, item: &RunItem) -> io::Result<()> {
-        self.end()?;
+        self.ensure_agent(Some(item.agent_name()))?;
+        self.out.finish()?;
         match name {
-            RunItemStreamName::ToolCalled => {
-                let tool = item
-                    .raw_item()
-                    .get("name")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("?");
-                println!("-- Tool was called: {tool}");
+            RunItemStreamName::ToolCalled if self.show_steps => {
+                let value = item.raw_item();
+                let tool = value["name"].as_str().unwrap_or("tool").to_string();
+                let call_id = value["call_id"]
+                    .as_str()
+                    .or_else(|| value["id"].as_str())
+                    .unwrap_or("?")
+                    .to_string();
+                let arguments = value["arguments"]
+                    .as_str()
+                    .map(str::to_string)
+                    .unwrap_or_else(|| value["arguments"].to_string());
+                self.out.tool_request(&tool, Some(&call_id), &arguments)?;
+                self.last_tool = tool;
+                self.last_call_id = call_id;
+                self.saw_tool = true;
             }
-            RunItemStreamName::ToolOutput => {
-                if let RunItem::ToolCallOutput(o) = item {
-                    println!("-- Tool output: {}", o.output);
+            RunItemStreamName::ToolOutput if self.show_steps => {
+                if let RunItem::ToolCallOutput(output) = item {
+                    let value = &output.raw_item;
+                    let call_id = value["call_id"]
+                        .as_str()
+                        .or_else(|| value["id"].as_str())
+                        .unwrap_or("?");
+                    let name = if self.last_call_id == call_id {
+                        self.last_tool.clone()
+                    } else {
+                        "tool".to_string()
+                    };
+                    self.out.tool_result(&name, Some(call_id), &output.output)?;
                 }
             }
             RunItemStreamName::MessageOutputCreated => {
+                if self.saw_tool {
+                    self.out.next_turn();
+                    self.saw_tool = false;
+                }
                 // A model that does not stream deltas hands over the whole message here.
                 if !self.streamed_text {
-                    if let RunItem::Message(m) = item {
-                        println!(
-                            "-- Message output:\n{}",
-                            ItemHelpers::text_message_output(m)
-                        );
+                    if let RunItem::Message(message) = item {
+                        let text = ItemHelpers::text_message_output(message);
+                        if !text.is_empty() {
+                            self.out.text(&text)?;
+                        }
                     }
                 }
                 // A later model call can still stream.
@@ -119,27 +147,15 @@ impl Printer {
         Ok(())
     }
 
-    fn open(&mut self, next: Section) -> io::Result<()> {
-        if self.section == next {
+    fn ensure_agent(&mut self, name: Option<&str>) -> io::Result<()> {
+        if let Some(name) = name.filter(|name| !name.is_empty()) {
+            self.agent = name.to_string();
+        }
+        if self.agent.is_empty() {
             return Ok(());
         }
-        self.end()?;
-        match next {
-            Section::Reasoning => println!("-- Reasoning:"),
-            Section::Message => println!("-- Message output:"),
-            Section::None => {}
-        }
-        self.section = next;
-        io::stdout().flush()
-    }
-
-    fn end(&mut self) -> io::Result<()> {
-        if self.section != Section::None {
-            println!();
-            self.section = Section::None;
-            io::stdout().flush()?;
-        }
-        Ok(())
+        let agent = self.agent.clone();
+        self.out.agent(&agent)
     }
 }
 

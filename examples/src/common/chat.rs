@@ -8,6 +8,8 @@ use std::sync::Arc;
 use opai_agents::{Agent, RunOptions, Runner, Session};
 use serde_json::Value;
 
+use super::fmt;
+
 /// A fresh agent. Nothing about it is stored: the history lives in the session, so a new
 /// agent given the same session continues the same session.
 pub fn agent() -> Result<Agent, Box<dyn std::error::Error>> {
@@ -24,17 +26,16 @@ pub async fn ask(
     label: &str,
     question: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    println!("[{label}] user> {question}");
+    let mut printer = fmt::Printer::new("Assistant");
+    printer.note(label)?;
+    printer.user(question)?;
     let result = Runner::run(
         &agent()?,
         question,
         RunOptions::new().session(Arc::clone(session)),
     )
     .await?;
-    println!(
-        "[{label}] agent> {}",
-        result.final_output_as_str().unwrap_or_default()
-    );
+    printer.text(result.final_output_as_str().unwrap_or_default())?;
     Ok(())
 }
 
@@ -47,11 +48,12 @@ pub async fn show_history(
     label: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let items = session.get_items(None).await?;
-    println!("[{label}] {} stored items:", items.len());
+    let mut printer = fmt::Printer::new("Assistant");
+    printer.note(&format!("{label}: {} stored items", items.len()))?;
     for item in &items {
         let (role, text) = describe(item);
         let text: String = text.chars().take(60).collect();
-        println!("    {role:<9} {text}");
+        printer.note(&format!("{role}: {text}"))?;
     }
     Ok(())
 }
