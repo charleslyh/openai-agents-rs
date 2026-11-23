@@ -834,15 +834,24 @@ fn stored_item_text(item: &Value) -> (String, String) {
 
 /// Print a completed run: user input, agent header and every transcript item in order.
 ///
+/// Equivalent to [`user`] followed by [`run_items`]. Callers that want the question on screen
+/// before the model responds should call those two separately, around the run.
+///
 /// The agent name comes from the run itself: the first non-empty item's `agent_name`, falling
 /// back to `last_agent_name`. `input` stays explicit because [`RunResult::input`] is an
 /// `InputLike` that may hold pre-built items instead of one text.
 pub fn transcript(input: &str, result: &RunResult) {
+    user(input);
+    run_items(result);
+}
+
+/// Print only the items of a completed run: reasoning, tool calls and the answer.
+///
+/// Use it after [`user`] has echoed the input, so the question is visible while the model is
+/// working. The agent header is still derived from the run itself.
+pub fn run_items(result: &RunResult) {
     let mut printer = Printer::new(transcript_agent(result));
-    let printed = printer
-        .user(input)
-        .and_then(|_| write_run_items(&mut printer, result));
-    if let Err(error) = printed {
+    if let Err(error) = write_run_items(&mut printer, result) {
         note(&format!("could not format the transcript: {error}"));
     }
 }
@@ -858,9 +867,9 @@ fn transcript_agent(result: &RunResult) -> &str {
 
 /// Print every item of a completed run through the shared writer.
 ///
-/// [`transcript`] uses this after its user block; a helper that already echoed the question
-/// before the model responded uses it too. Either way reasoning, tool calls and the answer come
-/// from one path, so a caller never drops reasoning by printing only the final answer.
+/// [`run_items`] owns a printer and calls this; helpers that hold their own printer (e.g.
+/// `chat::ask`) call it directly. Either way reasoning, tool calls and the answer come from one
+/// path, so a caller never drops reasoning by printing only the final answer.
 pub fn write_run_items<W: Write>(printer: &mut Printer<W>, result: &RunResult) -> io::Result<()> {
     write_items(printer, &result.new_items)
 }
