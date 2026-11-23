@@ -62,12 +62,14 @@ impl<W: Write> Printer<W> {
                 WireEvent::ReasoningSummaryTextDelta { delta, .. }
                 | WireEvent::ReasoningTextDelta { delta, .. } => {
                     self.ensure_agent(None)?;
+                    self.advance_turn_if_needed()?;
                     self.out.delta(Section::Reasoning, &delta)?;
                     self.reasoning_chars += delta.chars().count();
                     Ok(())
                 }
                 WireEvent::OutputTextDelta { delta, .. } => {
                     self.ensure_agent(None)?;
+                    self.advance_turn_if_needed()?;
                     self.out.delta(Section::Text, &delta)?;
                     self.streamed_text = true;
                     self.text_deltas += 1;
@@ -88,6 +90,16 @@ impl<W: Write> Printer<W> {
     /// Close the line the last delta left open. Call it once the stream has ended.
     pub fn finish(&mut self) -> io::Result<()> {
         self.out.finish()
+    }
+
+    /// The first model delta after a tool phase belongs to the next turn. Doing this here (not
+    /// only on `MessageOutputCreated`) keeps reasoning and text deltas on the same index.
+    fn advance_turn_if_needed(&mut self) -> io::Result<()> {
+        if self.saw_tool {
+            self.out.next_turn()?;
+            self.saw_tool = false;
+        }
+        Ok(())
     }
 
     fn step(&mut self, name: &RunItemStreamName, item: &RunItem) -> io::Result<()> {
@@ -231,6 +243,7 @@ mod tests {
             tool_call("two", "2"),
             tool_output("1"),
             tool_output("2"),
+            delta("response.reasoning_summary_text.delta", "relay"),
         ] {
             printer.feed(&event).unwrap();
         }
@@ -238,6 +251,7 @@ mod tests {
         let output = String::from_utf8(printer.out.into_inner()).unwrap();
         assert!(output.contains("[agent(A)]\n"));
         assert_eq!(output.matches("[1][reasoning]").count(), 1);
+        assert!(output.contains("[2][reasoning]\n        relay\n"));
         assert_eq!(output.matches("] request\n").count(), 2);
         assert_eq!(output.matches("] respond\n").count(), 2);
         assert!(output.contains("[1][tool][one][1] request\n"));

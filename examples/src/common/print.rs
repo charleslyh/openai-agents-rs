@@ -562,8 +562,18 @@ fn write_transcript<W: Write>(
     result: &RunResult,
 ) -> io::Result<()> {
     printer.user(input)?;
+    write_items(printer, &result.new_items)
+}
+
+fn write_items<W: Write>(printer: &mut Printer<W>, items: &[RunItem]) -> io::Result<()> {
     let mut saw_tool = false;
-    for item in &result.new_items {
+    for item in items {
+        // A tool phase ends as soon as the next model output arrives. Reasoning comes before the
+        // final message, so advancing only on Message left the second reasoning under turn 1.
+        if saw_tool && matches!(item, RunItem::Reasoning(_) | RunItem::Message(_)) {
+            printer.next_turn()?;
+            saw_tool = false;
+        }
         match item {
             RunItem::Reasoning(_) => {
                 let text = reasoning_text(item);
@@ -581,10 +591,6 @@ fn write_transcript<W: Write>(
                 printer.tool_respond(&name, Some(&call_id), &output.output)?;
             }
             RunItem::Message(message) => {
-                if saw_tool {
-                    printer.next_turn()?;
-                    saw_tool = false;
-                }
                 let text = ItemHelpers::text_message_output(message);
                 if !text.is_empty() {
                     printer.text(&text)?;
@@ -644,6 +650,9 @@ fn tool_output_parts(value: &Value) -> (String, String) {
 
 #[cfg(test)]
 mod tests {
+    use opai_agents::{MessageOutputItem, ReasoningItem, ToolCallItem, ToolCallOutputItem};
+    use serde_json::json;
+
     use super::*;
 
     fn printed(agent: &str, action: impl FnOnce(&mut Printer<Vec<u8>>)) -> String {
@@ -767,5 +776,40 @@ mod tests {
         assert!(output.contains("[1][tool][get_weather][call_1] respond\n        sunny, 14-20C\n"));
         assert!(!output.contains("[1][tool][tool]"));
         assert!(!output.contains("\"sunny"));
+    }
+
+    #[test]
+    fn reasoning_after_a_tool_call_starts_the_next_turn() {
+        let items = vec![
+            RunItem::Reasoning(ReasoningItem {
+                agent_name: "A".into(),
+                raw_item: json!({ "content": "plan" }),
+            }),
+            RunItem::ToolCall(ToolCallItem {
+                agent_name: "A".into(),
+                raw_item: json!({"type": "function_call", "name": "get_weather", "call_id": "1", "arguments": "{}"}),
+            }),
+            RunItem::ToolCallOutput(ToolCallOutputItem {
+                agent_name: "A".into(),
+                raw_item: json!({"type": "function_call_output", "call_id": "1"}),
+                output: json!("sunny"),
+            }),
+            RunItem::Reasoning(ReasoningItem {
+                agent_name: "A".into(),
+                raw_item: json!({ "content": "relay" }),
+            }),
+            RunItem::Message(MessageOutputItem {
+                agent_name: "A".into(),
+                raw_item: ItemHelpers::text_message("answer"),
+            }),
+        ];
+        let output = printed("A", |p| {
+            p.user("question").unwrap();
+            write_items(p, &items).unwrap();
+        });
+        assert_eq!(output.matches("[1][reasoning]").count(), 1);
+        assert!(output.contains("[1][reasoning]\n        plan\n"));
+        assert!(output.contains("[2][reasoning]\n        relay\n"));
+        assert!(output.contains("[2][text]\n        answer\n"));
     }
 }
