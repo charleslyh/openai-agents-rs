@@ -19,14 +19,13 @@ pub fn agent() -> Result<Agent, Box<dyn std::error::Error>> {
 
 /// Send `question` through a new agent that uses `session`, and print both sides.
 ///
-/// The session supplies the earlier items as model input and receives this run's items when the run ends.
+/// The session supplies the earlier items as model input and receives this run's items when the
+/// run ends. A run prints only the exchange; an example that wants a heading prints its own note.
 pub async fn ask(
     session: &Arc<dyn Session>,
-    label: &str,
     question: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut printer = print::Printer::new("");
-    printer.note(label)?;
     printer.user(question)?;
     let result = Runner::run(
         &agent()?,

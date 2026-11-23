@@ -8,10 +8,10 @@
 //! The example walks through the whole life of one session:
 //!
 //! 1. **Create** a session on a backend and an agent that uses it.
-//! 2. **Talk**: two runs, the second relying on the first.
+//! 2. **Talk**: one run that gives the agent a name to remember.
 //! 3. **Terminate**: drop the session handle and the agent. Only the storage is left.
 //! 4. **Reopen**: a new handle on the same storage. The stored history is printed, then a question
-//!    that only the earlier runs can answer; a real model replies with the name and the colour.
+//!    that only that history can answer; a real model replies with the name.
 //!
 //! The backend is the one function `open` below, picked with `SESSION_BACKEND`:
 //!
@@ -79,15 +79,14 @@ fn open(backend: &str) -> Result<(Arc<dyn Session>, String), Box<dyn std::error:
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let backend = std::env::var("SESSION_BACKEND").unwrap_or_else(|_| "file".into());
 
-    // Create the session and give something to agent to remember.
+    // Create the session and give the agent something to remember.
     {
         let (session, description) = open(&backend)?;
         // A fixed example needs a fixed starting point: file/sqlite backends otherwise keep
         // whatever a previous invocation stored.
         session.clear_session().await?;
         common::print::note(&format!("{description}\nsession"));
-        common::chat::ask(&session, "run 1", "My name is Mina. Remember that.").await?;
-        common::chat::ask(&session, "run 2", "My favourite colour is teal.").await?;
+        common::chat::ask(&session, "My name is Mina. Remember that.").await?;
         common::print::history(&session, "stored").await?;
     }
 
@@ -98,13 +97,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     ));
     common::print::history(&session, "restored").await?;
 
-    // Ask a question that only the earlier runs can answer.
-    common::chat::ask(
-        &session,
-        "run 3",
-        "What is my name and my favourite colour?",
-    )
-    .await?;
+    // Ask a question that only the stored history can answer.
+    common::chat::ask(&session, "What is my name?").await?;
 
     common::print::history(&session, "after").await?;
 

@@ -51,11 +51,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     for (user, colour) in users {
         let session = session_for(&path, user)?;
         let message = format!("I am {user}. My favourite colour is {colour}.");
-        common::chat::ask(&session, user, &message).await?;
+        common::print::note(user);
+        common::chat::ask(&session, &message).await?;
     }
     for (user, _) in users {
         let session = session_for(&path, user)?;
-        common::chat::ask(&session, user, "What is my favourite colour?").await?;
+        common::print::note(user);
+        common::chat::ask(&session, "What is my favourite colour?").await?;
     }
 
     common::print::note("what each session holds (only its own messages)");
@@ -77,12 +79,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     common::print::note("reopen alice and carol from the file");
     for user in ["alice", "carol"] {
         let session = session_for(&path, user)?;
-        common::chat::ask(
-            &session,
-            user,
-            "Remind me: what did I tell you about myself?",
-        )
-        .await?;
+        common::print::note(user);
+        common::chat::ask(&session, "Remind me: what did I tell you about myself?").await?;
     }
     Ok(())
 }
