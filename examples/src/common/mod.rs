@@ -10,6 +10,7 @@
 #![allow(dead_code)]
 
 pub mod chat;
+pub mod fmt;
 pub mod stream;
 
 use std::io::{self, Write};
@@ -119,13 +120,11 @@ pub fn confirm(question: &str) -> io::Result<bool> {
 /// The example's input: `EXAMPLE_INPUT` when set, otherwise `default`.
 ///
 /// Only examples whose behaviour depends on the request (guardrail trips, routing, ...) use this;
-/// the rest hard-code their input. Nothing is read from stdin. The chosen input is echoed to
-/// stderr.
+/// the rest hard-code their input. Nothing is read from stdin. Call [`fmt::user`] to echo the
+/// chosen input in the shared transcript format.
 pub fn example_input(default: &str) -> String {
-    let input = match std::env::var("EXAMPLE_INPUT") {
+    match std::env::var("EXAMPLE_INPUT") {
         Ok(v) if !v.trim().is_empty() => v,
         _ => default.to_string(),
-    };
-    eprintln!("input: {input}");
-    input
+    }
 }
