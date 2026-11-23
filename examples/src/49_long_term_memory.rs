@@ -99,10 +99,7 @@ async fn offloading() -> Result<(), Box<dyn std::error::Error>> {
         "tool result the model saw: {}",
         tool_result(&model)
     ));
-    common::print::final_output(
-        "Assistant",
-        result.final_output_as_str().unwrap_or_default(),
-    );
+    common::print::final_output(&result, result.final_output_as_str().unwrap_or_default());
     Ok(())
 }
 

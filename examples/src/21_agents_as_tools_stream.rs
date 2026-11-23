@@ -91,9 +91,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     common::print::user(&input);
     let result = Runner::run(&orchestrator, input, RunOptions::default()).await?;
 
-    common::print::final_output(
-        "orchestrator_agent",
-        result.final_output_as_str().unwrap_or_default(),
-    );
+    common::print::final_output(&result, result.final_output_as_str().unwrap_or_default());
     Ok(())
 }

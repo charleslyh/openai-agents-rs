@@ -26,7 +26,7 @@ pub async fn ask(
     label: &str,
     question: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let mut printer = print::Printer::new("Assistant");
+    let mut printer = print::Printer::new("");
     printer.note(label)?;
     printer.user(question)?;
     let result = Runner::run(
@@ -35,6 +35,7 @@ pub async fn ask(
         RunOptions::new().session(Arc::clone(session)),
     )
     .await?;
+    printer.agent(result.last_agent_name.as_str())?;
     printer.text(result.final_output_as_str().unwrap_or_default())?;
     Ok(())
 }
@@ -56,7 +57,7 @@ pub async fn show_history(
             lines.push(format!("{role}: {text}"));
         }
     }
-    let mut printer = print::Printer::new("Assistant");
+    let mut printer = print::Printer::new("");
     printer.note(&lines.join("\n"))?;
     Ok(())
 }

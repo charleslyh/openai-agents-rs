@@ -79,7 +79,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         common::print::note(label);
         match Runner::run(agent, input, RunOptions::new()).await {
             Ok(result) => common::print::final_output(
-                "Support",
+                &result,
                 result.final_output_as_str().unwrap_or_default(),
             ),
             Err(e) => common::print::note(&e.to_string()),

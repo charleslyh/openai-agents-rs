@@ -99,7 +99,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let synthesizer_result = Runner::run(&synthesizer, synth_input, RunOptions::default()).await?;
 
     common::print::final_output(
-        "synthesizer_agent",
+        &synthesizer_result,
         synthesizer_result.final_output_as_str().unwrap_or_default(),
     );
     Ok(())

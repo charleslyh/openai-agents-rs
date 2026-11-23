@@ -511,8 +511,12 @@ pub fn user(text: &str) {
 }
 
 /// Print the agent's final answer as one text block.
-pub fn final_output(agent: &str, output: &str) {
-    let _ = Printer::new(agent).text(output);
+///
+/// The header uses `last_agent_name`, which is the agent that actually produced the answer after
+/// any handoff. `output` stays explicit so structured-output examples can choose their own view
+/// of `RunResult::final_output`.
+pub fn final_output(result: &RunResult, output: &str) {
+    let _ = Printer::new(result.last_agent_name.as_str()).text(output);
 }
 
 /// Print a short status line.

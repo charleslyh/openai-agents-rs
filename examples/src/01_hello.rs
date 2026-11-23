@@ -27,9 +27,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let result = Runner::run(&agent, input, RunOptions::new()).await?;
 
     // The final output is a JSON value; `final_output_as_str` is the text view of it.
-    common::print::final_output(
-        "Assistant",
-        result.final_output_as_str().unwrap_or_default(),
-    );
+    common::print::final_output(&result, result.final_output_as_str().unwrap_or_default());
     Ok(())
 }

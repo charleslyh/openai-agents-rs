@@ -91,7 +91,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let input = "Look up the customer record for Alice and quote it exactly.";
     let result = Runner::run(&agent, input, RunOptions::default()).await?;
     common::print::user(input);
-    common::print::final_output("Billing", result.final_output_as_str().unwrap_or_default());
+    common::print::final_output(&result, result.final_output_as_str().unwrap_or_default());
     common::print::note(&format!(
         "tool output guardrail results: {}",
         result.tool_output_guardrail_results.len()
