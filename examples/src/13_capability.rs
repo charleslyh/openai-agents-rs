@@ -74,6 +74,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .output_guardrails(MathCapability.parts().output_guardrails.clone());
 
     let input = "What is 6 times 7?";
+    common::fmt::user(input);
     for (label, agent) in [("mounted", &with_capability), ("by hand", &by_hand)] {
         common::fmt::note(label);
         match Runner::run(agent, input, RunOptions::new()).await {

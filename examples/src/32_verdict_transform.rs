@@ -66,6 +66,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .input_guardrails(vec![redactor()]);
 
     let input = "My card is 4111 1111 1111 1111, please confirm it.";
+    common::fmt::user(input);
     let result = Runner::run(&agent, input, RunOptions::new().session(session.clone())).await?;
 
     common::fmt::final_output("Billing", result.final_output_as_str().unwrap_or_default());

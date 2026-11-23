@@ -35,12 +35,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .model(common::model()?)
         .tools(vec![pay()]);
 
-    let mut result = Runner::run(
-        &agent,
-        "Please pay invoices A100 and B200.",
-        RunOptions::default(),
-    )
-    .await?;
+    let input = "Please pay invoices A100 and B200.";
+    common::fmt::user(input);
+    let mut result = Runner::run(&agent, input, RunOptions::default()).await?;
 
     // A run that reached an approval does not fail: it returns early with `interruptions` (the
     // pending calls) and can be resumed. Loop, because the model may ask again after resuming.

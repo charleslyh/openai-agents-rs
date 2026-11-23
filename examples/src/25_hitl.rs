@@ -66,6 +66,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .tools(vec![get_weather(), get_temperature_tool()]);
 
     let input = "What is the weather and temperature in Oakland?";
+    common::fmt::user(input);
 
     // Two ways to handle the same pause. The default answers inside the run with a callback.
     // `HITL_MODE=persist` stops the run, saves it to a file and resumes it, which is the shape of

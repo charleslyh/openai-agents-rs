@@ -56,9 +56,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .model(common::model_or_offline()?)
         .tools(vec![get_city_metrics()]);
 
+    let input = "Give me the city metrics for Berlin.";
+    common::fmt::user(input);
     let result = Runner::run(
         &agent,
-        "Give me the city metrics for Berlin.",
+        input,
         RunOptions::new().workflow_name("trace-export"),
     )
     .await?;

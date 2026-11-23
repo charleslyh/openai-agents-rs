@@ -34,7 +34,9 @@ use opai_agents::prelude::*;
 async fn main() -> Result<(), AgentsError> {
     // `opai_agents::run` builds an agent and picks a provider from the environment: whichever
     // known API key is set, or the offline model when `AGENTS_OFFLINE=1`.
-    match opai_agents::run("You answer in one short sentence.", "What is Rust?").await {
+    let input = "What is Rust?";
+    common::fmt::user(input);
+    match opai_agents::run("You answer in one short sentence.", input).await {
         Ok(result) => common::fmt::final_output(
             "Assistant",
             result.final_output_as_str().unwrap_or_default(),

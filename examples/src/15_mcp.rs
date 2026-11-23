@@ -164,6 +164,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .mcp_servers(vec![Arc::clone(&server)]);
 
     let input = "What do you know about Paris? Also convert 20 celsius to fahrenheit.";
+    common::fmt::user(input);
     let outcome = Runner::run(&agent, input, RunOptions::default()).await;
 
     // Close the connection and stop the child process, whether or not the run succeeded.
