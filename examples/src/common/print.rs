@@ -22,6 +22,7 @@
 //! ends, then printed as adjacent `request` markers followed by adjacent `respond` markers, each
 //! written as `[index][tool][name][id] request/respond`. A response usually carries only the
 //! `call_id`, so the printer remembers `call_id -> name` from the requests and resolves it.
+//! A single-line note shares its header (`[note] text`); multi-line notes keep the indented block.
 //! Long lines wrap at `COLUMNS` (120 by
 //! default) with a matching continuation indent, so terminal wrapping cannot push the text back
 //! to column zero; [`Printer::wrap_width`] overrides it.
@@ -39,8 +40,10 @@ use serde_json::Value;
 
 const INDENT: &str = "    ";
 const BODY_INDENT: &str = "        ";
+const NOTE_PREFIX: &str = "[note] ";
+const NOTE_CONTINUATION_INDENT: &str = "       ";
 
-/// Wrap at the terminal width reported by `COLUMNS`; 80 is a safe fallback for pipes and CI.
+/// Wrap at the terminal width reported by `COLUMNS`; 120 is a safe fallback for pipes and CI.
 fn terminal_width() -> usize {
     std::env::var("COLUMNS")
         .ok()
@@ -334,9 +337,23 @@ impl<W: Write> Printer<W> {
         Ok(())
     }
 
-    /// Print a short status line that is not part of the model transcript.
+    /// Print status lines that are not part of the model transcript.
+    /// A single line shares the `[note]` header; multiple lines keep the indented block.
     pub fn note(&mut self, text: &str) -> io::Result<()> {
         self.close_section()?;
+        if text.lines().count() == 1 {
+            let line = text.lines().next().unwrap_or_default();
+            self.out.write_all(self.palette.note.as_bytes())?;
+            self.out.write_all(b"[note]")?;
+            self.out.write_all(self.palette.reset.as_bytes())?;
+            self.out.write_all(b" ")?;
+            self.indent = NOTE_CONTINUATION_INDENT;
+            self.column = NOTE_PREFIX.len();
+            self.write_wrapped(line)?;
+            writeln!(self.out)?;
+            self.column = 0;
+            return self.out.flush();
+        }
         self.role("note", self.palette.note)?;
         self.body(text)
     }
@@ -835,5 +852,18 @@ mod tests {
             "{\n  \"temp\": 18\n}"
         );
         assert_eq!(structured_output_text(&Value::Null), "");
+    }
+
+    #[test]
+    fn single_line_notes_share_the_header_and_multi_line_notes_keep_the_block() {
+        let output = printed("", |p| {
+            p.note("session").unwrap();
+            p.note("backend: file\nreopen").unwrap();
+            p.wrap_width(20);
+            p.note("0123456789abcdefghij").unwrap();
+        });
+        assert!(output.contains("[note] session\n"));
+        assert!(output.contains("[note]\n        backend: file\n        reopen\n"));
+        assert!(output.contains("[note] 0123456789ab\n       cdefghij\n"));
     }
 }
