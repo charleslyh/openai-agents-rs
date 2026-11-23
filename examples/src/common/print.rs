@@ -20,9 +20,10 @@
 //! reasoning content is dimmed, and JSON payloads are pretty-printed with matching indentation.
 //! Consecutive deltas of the same kind share one block. Tool calls are queued until the tool phase
 //! ends, then printed as adjacent `request` markers followed by adjacent `respond` markers, each
-//! written as `[index][tool][name][id] request/respond`. Long lines wrap at `COLUMNS` (80 by
-//! default) with a matching continuation indent, so terminal
-//! wrapping cannot push the text back to column zero; [`Printer::wrap_width`] overrides it.
+//! written as `[index][tool][name][id] request/respond`. Notes are compact `[note] text` rows:
+//! one per line when the text is multi-line. Long lines wrap at `COLUMNS` (120 by default) with a
+//! matching continuation indent, so terminal wrapping cannot push the text back to column zero;
+//! [`Printer::wrap_width`] overrides it.
 //!
 //! [`Printer`] is the stateful form used for streaming; the free functions in `common::print`
 //! cover one-shot prints from places that do not own a printer (tool functions, simple
@@ -36,6 +37,8 @@ use serde_json::Value;
 
 const INDENT: &str = "    ";
 const BODY_INDENT: &str = "        ";
+const NOTE_PREFIX: &str = "[note] ";
+const NOTE_CONTINUATION_INDENT: &str = "       ";
 
 /// Wrap at the terminal width reported by `COLUMNS`; 80 is a safe fallback for pipes and CI.
 fn terminal_width() -> usize {
@@ -313,11 +316,22 @@ impl<W: Write> Printer<W> {
         Ok(())
     }
 
-    /// Print a short status line that is not part of the model transcript.
+    /// Print short status lines that are not part of the model transcript.
+    /// Each line shares its `[note]` header; long lines wrap with a matching continuation indent.
     pub fn note(&mut self, text: &str) -> io::Result<()> {
         self.close_section()?;
-        self.role("note", self.palette.note)?;
-        self.body(text)
+        for line in text.lines() {
+            self.out.write_all(self.palette.note.as_bytes())?;
+            self.out.write_all(b"[note]")?;
+            self.out.write_all(self.palette.reset.as_bytes())?;
+            self.out.write_all(b" ")?;
+            self.indent = NOTE_CONTINUATION_INDENT;
+            self.column = NOTE_PREFIX.len();
+            self.write_wrapped(line)?;
+            writeln!(self.out)?;
+            self.column = 0;
+        }
+        self.out.flush()
     }
 
     /// Open a streaming block for deltas. Calling it again with the same section is a no-op.
@@ -720,5 +734,13 @@ mod tests {
             p.delta(Section::Reasoning, "0123456789abcdefghij").unwrap();
         });
         assert!(output.contains("[1][reasoning]\n        0123456789a\n        bcdefghij\n"));
+    }
+
+    #[test]
+    fn note_text_shares_the_header_line() {
+        let output = printed("", |p| {
+            p.note("session\nrun 1").unwrap();
+        });
+        assert_eq!(output, "[note] session\n[note] run 1\n");
     }
 }
