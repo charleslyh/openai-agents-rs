@@ -1,11 +1,12 @@
 //! Printing a streamed run to the terminal, shared by the streaming examples.
 //!
 //! [`Printer::feed`] takes each [`StreamEvent`] and prints what a person wants to read in the
-//! shared transcript blocks: thinking and answer text as they arrive (a typewriter), plus a block
-//! for each agent change and tool call. An example keeps only what is its own, such as cancelling
+//! shared transcript blocks: thinking and answer text as they arrive (a typewriter), with all
+//! consecutive deltas of a kind in one block, and all tool calls of a turn grouped into one
+//! request block and one result block. An example keeps only what is its own, such as cancelling
 //! after a number of deltas.
 
-use std::io;
+use std::io::{self, Write};
 
 use opai_agents::model::wire_events::{self, WireEvent};
 use opai_agents::{ItemHelpers, RunItem, RunItemStreamName, StreamEvent};
@@ -13,8 +14,8 @@ use opai_agents::{ItemHelpers, RunItem, RunItemStreamName, StreamEvent};
 use super::fmt::{self, Section};
 
 /// Prints a stream of events in the shared transcript format and counts what went by.
-pub struct Printer {
-    out: fmt::Printer<io::Stdout>,
+pub struct Printer<W: Write = io::Stdout> {
+    out: fmt::Printer<W>,
     agent: String,
     /// Whether the current model call's answer arrived as deltas (so it is not printed again whole).
     streamed_text: bool,
@@ -30,27 +31,31 @@ pub struct Printer {
     pub text_deltas: usize,
 }
 
-impl Printer {
+impl Printer<io::Stdout> {
     /// Print thinking, answer text and tool calls.
     pub fn new() -> Self {
+        Self::with_writer(io::stdout(), true)
+    }
+
+    /// Print only the thinking and the answer text.
+    pub fn text_only() -> Self {
+        Self::with_writer(io::stdout(), false)
+    }
+}
+
+impl<W: Write> Printer<W> {
+    /// Print to any writer, with or without tool-call blocks (useful for tests).
+    pub fn with_writer(out: W, show_steps: bool) -> Self {
         Self {
-            out: fmt::Printer::new(""),
+            out: fmt::Printer::to(out, ""),
             agent: String::new(),
             streamed_text: false,
-            show_steps: true,
+            show_steps,
             saw_tool: false,
             last_tool: String::new(),
             last_call_id: String::new(),
             reasoning_chars: 0,
             text_deltas: 0,
-        }
-    }
-
-    /// Print only the thinking and the answer text.
-    pub fn text_only() -> Self {
-        Self {
-            show_steps: false,
-            ..Self::new()
         }
     }
 
@@ -91,7 +96,6 @@ impl Printer {
 
     fn step(&mut self, name: &RunItemStreamName, item: &RunItem) -> io::Result<()> {
         self.ensure_agent(Some(item.agent_name()))?;
-        self.out.finish()?;
         match name {
             RunItemStreamName::ToolCalled if self.show_steps => {
                 let value = item.raw_item();
@@ -127,7 +131,7 @@ impl Printer {
             }
             RunItemStreamName::MessageOutputCreated => {
                 if self.saw_tool {
-                    self.out.next_turn();
+                    self.out.next_turn()?;
                     self.saw_tool = false;
                 }
                 // A model that does not stream deltas hands over the whole message here.
@@ -161,6 +165,7 @@ impl Printer {
 
 #[cfg(test)]
 mod tests {
+    use opai_agents::{ToolCallItem, ToolCallOutputItem};
     use serde_json::json;
 
     use super::*;
@@ -195,5 +200,56 @@ mod tests {
     fn a_new_printer_has_counted_nothing() {
         let printer = Printer::new();
         assert_eq!((printer.reasoning_chars, printer.text_deltas), (0, 0));
+    }
+
+    fn tool_call(name: &str, id: &str) -> StreamEvent {
+        StreamEvent::RunItem {
+            name: RunItemStreamName::ToolCalled,
+            item: RunItem::ToolCall(ToolCallItem {
+                agent_name: "A".into(),
+                raw_item: json!({
+                    "type": "function_call", "name": name, "call_id": id, "arguments": "{\"x\":1}"
+                }),
+            }),
+        }
+    }
+
+    fn tool_output(id: &str) -> StreamEvent {
+        StreamEvent::RunItem {
+            name: RunItemStreamName::ToolOutput,
+            item: RunItem::ToolCallOutput(ToolCallOutputItem {
+                agent_name: "A".into(),
+                raw_item: json!({ "type": "function_call_output", "call_id": id }),
+                output: json!({ "ok": true }),
+            }),
+        }
+    }
+
+    #[test]
+    fn parallel_tool_calls_share_one_block_per_kind() {
+        let mut printer = Printer::with_writer(Vec::new(), true);
+        printer.out.without_color();
+        printer
+            .feed(&StreamEvent::AgentUpdated {
+                agent_name: "A".into(),
+            })
+            .unwrap();
+        for event in [
+            delta("response.reasoning_summary_text.delta", "thinking"),
+            tool_call("one", "1"),
+            tool_call("two", "2"),
+            tool_output("1"),
+            tool_output("2"),
+        ] {
+            printer.feed(&event).unwrap();
+        }
+        printer.finish().unwrap();
+        let output = String::from_utf8(printer.out.into_inner()).unwrap();
+        assert!(output.contains("[agent(A)]\n"));
+        assert_eq!(output.matches("[1][reasoning]").count(), 1);
+        assert_eq!(output.matches("[1][toolcall][request]").count(), 1);
+        assert_eq!(output.matches("[1][toolcall][result]").count(), 1);
+        assert!(output.contains("        one-1\n"));
+        assert!(output.contains("        two-2\n"));
     }
 }

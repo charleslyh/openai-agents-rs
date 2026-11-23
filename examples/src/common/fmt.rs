@@ -18,6 +18,9 @@
 //!
 //! Labels are colored when stdout is a terminal (`NO_COLOR` disables, `FORCE_COLOR` enables),
 //! reasoning content is dimmed, and JSON payloads are pretty-printed with matching indentation.
+//! Consecutive deltas of the same kind share one block, and tool calls are grouped into one
+//! `[request]` and one `[result]` block per turn instead of repeating the marker for each call.
+//!
 //! [`Printer`] is the stateful form used for streaming; the free functions cover one-shot prints
 //! from places that do not own a printer (tool functions, simple `Runner::run` examples). Free
 //! functions use a `print_` prefix; `Printer` methods keep the short names.
@@ -102,8 +105,15 @@ impl<'a> From<&'a Value> for Payload<'a> {
     }
 }
 
+fn entry_label(name: &str, call_id: Option<&str>) -> String {
+    match call_id {
+        Some(id) => format!("{name}-{id}"),
+        None => name.to_string(),
+    }
+}
+
 fn render(payload: Payload<'_>, pretty: bool) -> String {
-    let raw = match payload {
+    match payload {
         Payload::Json(value) => {
             if pretty {
                 serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
@@ -123,14 +133,7 @@ fn render(payload: Payload<'_>, pretty: bool) -> String {
                 text.to_string()
             }
         }
-    };
-    let mut indented = String::new();
-    for line in raw.lines() {
-        indented.push_str(BODY_INDENT);
-        indented.push_str(line);
-        indented.push('\n');
     }
-    indented
 }
 
 /// A section whose content arrives incrementally.
@@ -138,6 +141,19 @@ fn render(payload: Payload<'_>, pretty: bool) -> String {
 pub enum Section {
     Reasoning,
     Text,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ToolKind {
+    Request,
+    Result,
+}
+
+#[derive(Clone)]
+struct ToolEntry {
+    kind: ToolKind,
+    label: String,
+    payload: String,
 }
 
 /// Stateful writer for one agent's transcript in one run.
@@ -149,6 +165,9 @@ pub struct Printer<W: Write> {
     pretty: bool,
     palette: Palette,
     section: Option<Section>,
+    /// Tool-call entries wait here until the tool phase ends, so calls of the same kind share
+    /// one block instead of repeating the marker for every call.
+    pending_tools: Vec<ToolEntry>,
 }
 
 impl Printer<io::Stdout> {
@@ -169,12 +188,18 @@ impl<W: Write> Printer<W> {
             pretty: true,
             palette: palette(),
             section: None,
+            pending_tools: Vec::new(),
         }
     }
 
     /// Disable ANSI colors regardless of the terminal.
     pub fn without_color(&mut self) {
         self.palette = PLAIN;
+    }
+
+    /// Return the underlying writer (useful for inspecting output in tests).
+    pub fn into_inner(self) -> W {
+        self.out
     }
 
     /// Whether JSON payloads get multi-line indentation (on by default).
@@ -187,9 +212,11 @@ impl<W: Write> Printer<W> {
         self.turn
     }
 
-    /// Start the next model turn.
-    pub fn next_turn(&mut self) {
+    /// Start the next model turn, after flushing any tool calls of the current one.
+    pub fn next_turn(&mut self) -> io::Result<()> {
+        self.flush_tools()?;
         self.turn += 1;
+        Ok(())
     }
 
     /// Print a user input block (not part of a turn).
@@ -200,18 +227,20 @@ impl<W: Write> Printer<W> {
     }
 
     /// Print (once per agent) the header that contains the following turn blocks.
+    ///
+    /// Calling it with the current name is a no-op, so a stream can announce its agent before
+    /// every delta without breaking up an open reasoning or text block.
     pub fn agent(&mut self, name: &str) -> io::Result<()> {
-        self.close_section()?;
         if name.is_empty() {
             self.agent_printed = true;
             return Ok(());
         }
-        if !self.agent_printed || self.agent != name {
-            self.role(&format!("agent({name})"), self.palette.role)?;
-            self.agent = name.to_string();
-            self.agent_printed = true;
+        if self.agent_printed && self.agent == name {
+            return Ok(());
         }
-        Ok(())
+        self.flush_tools()?;
+        self.agent = name.to_string();
+        self.write_agent()
     }
 
     /// Print a reasoning block in dim text.
@@ -224,40 +253,35 @@ impl<W: Write> Printer<W> {
         self.block(Section::Text, text)
     }
 
-    /// Print a tool-call request block. `call_id` is optional for tools that print locally.
+    /// Queue a tool-call request. It is written with the other requests when the tool phase ends.
+    /// `call_id` is optional for tools that print locally.
     pub fn tool_request<'a>(
         &mut self,
         name: &str,
         call_id: Option<&str>,
         arguments: impl Into<Payload<'a>>,
     ) -> io::Result<()> {
-        self.close_section()?;
-        self.ensure_agent()?;
-        let label = match call_id {
-            Some(id) => format!("[{}][toolcall][request] {name}-{id}", self.turn),
-            None => format!("[{}][toolcall][request] {name}", self.turn),
-        };
-        self.marker(&label, self.palette.request)?;
-        self.out
-            .write_all(render(arguments.into(), self.pretty).as_bytes())
+        self.pending_tools.push(ToolEntry {
+            kind: ToolKind::Request,
+            label: entry_label(name, call_id),
+            payload: render(arguments.into(), self.pretty),
+        });
+        Ok(())
     }
 
-    /// Print a tool-call result block.
+    /// Queue a tool-call result. It is written with the other results when the tool phase ends.
     pub fn tool_result<'a>(
         &mut self,
         name: &str,
         call_id: Option<&str>,
         output: impl Into<Payload<'a>>,
     ) -> io::Result<()> {
-        self.close_section()?;
-        self.ensure_agent()?;
-        let label = match call_id {
-            Some(id) => format!("[{}][toolcall][result] {name}-{id}", self.turn),
-            None => format!("[{}][toolcall][result] {name}", self.turn),
-        };
-        self.marker(&label, self.palette.result)?;
-        self.out
-            .write_all(render(output.into(), self.pretty).as_bytes())
+        self.pending_tools.push(ToolEntry {
+            kind: ToolKind::Result,
+            label: entry_label(name, call_id),
+            payload: render(output.into(), self.pretty),
+        });
+        Ok(())
     }
 
     /// Print a short status line that is not part of the model transcript.
@@ -272,8 +296,7 @@ impl<W: Write> Printer<W> {
         if self.section == Some(section) {
             return Ok(());
         }
-        self.close_section()?;
-        self.ensure_agent()?;
+        self.flush_tools()?;
         let (label, color) = match section {
             Section::Reasoning => ("reasoning", self.palette.reasoning),
             Section::Text => ("text", self.palette.text),
@@ -294,14 +317,13 @@ impl<W: Write> Printer<W> {
         self.out.flush()
     }
 
-    /// Close the open streaming block. Call it once the stream ends.
+    /// Close the open streaming block and flush queued tool calls. Call it once the stream ends.
     pub fn finish(&mut self) -> io::Result<()> {
-        self.close_section()
+        self.flush_tools()
     }
 
     fn block(&mut self, section: Section, text: &str) -> io::Result<()> {
-        self.close_section()?;
-        self.ensure_agent()?;
+        self.flush_tools()?;
         let (label, color) = match section {
             Section::Reasoning => ("reasoning", self.palette.reasoning),
             Section::Text => ("text", self.palette.text),
@@ -319,13 +341,49 @@ impl<W: Write> Printer<W> {
         Ok(())
     }
 
-    fn ensure_agent(&mut self) -> io::Result<()> {
-        if self.agent_printed {
-            Ok(())
-        } else {
-            let name = self.agent.clone();
-            self.agent(&name)
+    fn write_agent(&mut self) -> io::Result<()> {
+        if self.agent.is_empty() {
+            return Ok(());
         }
+        if !self.agent_printed {
+            self.role(&format!("agent({})", self.agent), self.palette.role)?;
+            self.agent_printed = true;
+        }
+        Ok(())
+    }
+
+    /// Write queued tool calls as one block per kind. `close_section` is deliberately not called
+    /// by the queue methods: a delta block stays open until the next different section arrives.
+    fn flush_tools(&mut self) -> io::Result<()> {
+        self.close_section()?;
+        self.write_agent()?;
+        if self.pending_tools.is_empty() {
+            return Ok(());
+        }
+        for kind in [ToolKind::Request, ToolKind::Result] {
+            let group: Vec<ToolEntry> = self
+                .pending_tools
+                .iter()
+                .filter(|entry| entry.kind == kind)
+                .cloned()
+                .collect();
+            if group.is_empty() {
+                continue;
+            }
+            let (marker, color) = match kind {
+                ToolKind::Request => ("[toolcall][request]", self.palette.request),
+                ToolKind::Result => ("[toolcall][result]", self.palette.result),
+            };
+            self.marker(&format!("[{}]{marker}", self.turn), color)?;
+            for entry in group {
+                writeln!(self.out, "{BODY_INDENT}{}", entry.label)?;
+                for line in entry.payload.lines() {
+                    writeln!(self.out, "{BODY_INDENT}{INDENT}{line}")?;
+                }
+            }
+        }
+        self.pending_tools.clear();
+        self.out.flush()
     }
 
     fn role(&mut self, label: &str, color: &str) -> io::Result<()> {
@@ -376,12 +434,16 @@ pub fn print_tool_request<'a>(
     call_id: Option<&str>,
     arguments: impl Into<Payload<'a>>,
 ) {
-    let _ = Printer::new("").tool_request(name, call_id, arguments);
+    let mut printer = Printer::new("");
+    let _ = printer.tool_request(name, call_id, arguments);
+    let _ = printer.finish();
 }
 
 /// Print a tool-call result from a place that has no printer (e.g. a tool function).
 pub fn print_tool_result<'a>(name: &str, call_id: Option<&str>, output: impl Into<Payload<'a>>) {
-    let _ = Printer::new("").tool_result(name, call_id, output);
+    let mut printer = Printer::new("");
+    let _ = printer.tool_result(name, call_id, output);
+    let _ = printer.finish();
 }
 
 /// Print a completed run: user input, agent header and every transcript item in order.
@@ -419,7 +481,7 @@ fn write_transcript<W: Write>(
             }
             RunItem::Message(message) => {
                 if saw_tool {
-                    printer.next_turn();
+                    printer.next_turn()?;
                     saw_tool = false;
                 }
                 let text = ItemHelpers::text_message_output(message);
@@ -433,7 +495,7 @@ fn write_transcript<W: Write>(
             _ => {}
         }
     }
-    Ok(())
+    printer.finish()
 }
 
 fn reasoning_text(item: &RunItem) -> String {
@@ -487,6 +549,7 @@ mod tests {
         let mut printer = Printer::to(Vec::new(), agent);
         printer.without_color();
         action(&mut printer);
+        printer.finish().unwrap();
         String::from_utf8(printer.out).unwrap()
     }
 
@@ -509,14 +572,16 @@ mod tests {
                 "[agent(Assistant)]\n",
                 "    [1][reasoning]\n",
                 "        thinking\n",
-                "    [1][toolcall][request] weather-call_1\n",
-                "        {\n",
-                "          \"city\": \"Tokyo\"\n",
-                "        }\n",
-                "    [1][toolcall][result] weather-call_1\n",
-                "        {\n",
-                "          \"temp\": 18\n",
-                "        }\n",
+                "    [1][toolcall][request]\n",
+                "        weather-call_1\n",
+                "            {\n",
+                "              \"city\": \"Tokyo\"\n",
+                "            }\n",
+                "    [1][toolcall][result]\n",
+                "        weather-call_1\n",
+                "            {\n",
+                "              \"temp\": 18\n",
+                "            }\n",
                 "    [1][text]\n",
                 "        It is 18C\n",
             )
@@ -529,7 +594,7 @@ mod tests {
             p.delta(Section::Reasoning, "hm").unwrap();
             p.delta(Section::Reasoning, " ok").unwrap();
             p.delta(Section::Text, "answer").unwrap();
-            p.next_turn();
+            p.next_turn().unwrap();
             p.text("next turn").unwrap();
         });
         assert!(output.contains("[1][reasoning]\n        hm ok\n"));
@@ -545,7 +610,33 @@ mod tests {
         });
         assert_eq!(
             output,
-            "[agent(A)]\n    [1][toolcall][request] echo\n        {\"x\":1}\n"
+            concat!(
+                "[agent(A)]\n",
+                "    [1][toolcall][request]\n",
+                "        echo\n",
+                "            {\"x\":1}\n",
+            )
         );
+    }
+
+    #[test]
+    fn repeated_agent_and_tool_calls_merge_into_one_block_each() {
+        let output = printed("A", |p| {
+            p.pretty(false);
+            p.agent("A").unwrap();
+            p.delta(Section::Reasoning, "a").unwrap();
+            p.agent("A").unwrap();
+            p.delta(Section::Reasoning, " b").unwrap();
+            p.tool_request("one", Some("1"), r#"{"x":1}"#).unwrap();
+            p.tool_request("two", Some("2"), r#"{"y":2}"#).unwrap();
+            p.tool_result("one", Some("1"), r#"{"ok":true}"#).unwrap();
+            p.tool_result("two", Some("2"), r#"{"ok":true}"#).unwrap();
+        });
+        assert_eq!(output.matches("[1][reasoning]").count(), 1);
+        assert_eq!(output.matches("[1][toolcall][request]").count(), 1);
+        assert_eq!(output.matches("[1][toolcall][result]").count(), 1);
+        assert!(output.contains("[1][reasoning]\n        a b\n"));
+        assert!(output.contains("        one-1\n            {\"x\":1}\n"));
+        assert!(output.contains("        two-2\n            {\"y\":2}\n"));
     }
 }
