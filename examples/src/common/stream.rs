@@ -17,6 +17,8 @@ use super::print::{self, Section};
 pub struct Printer<W: Write = io::Stdout> {
     out: print::Printer<W>,
     agent: String,
+    /// Whether the current model call's reasoning arrived as deltas (so it is not printed whole).
+    streamed_reasoning: bool,
     /// Whether the current model call's answer arrived as deltas (so it is not printed again whole).
     streamed_text: bool,
     /// Whether tool calls get a block of their own.
@@ -47,6 +49,7 @@ impl<W: Write> Printer<W> {
         Self {
             out: print::Printer::to(out, ""),
             agent: String::new(),
+            streamed_reasoning: false,
             streamed_text: false,
             show_steps,
             saw_tool: false,
@@ -64,6 +67,7 @@ impl<W: Write> Printer<W> {
                     self.ensure_agent(None)?;
                     self.advance_turn_if_needed()?;
                     self.out.delta(Section::Reasoning, &delta)?;
+                    self.streamed_reasoning = true;
                     self.reasoning_chars += delta.chars().count();
                     Ok(())
                 }
@@ -132,11 +136,19 @@ impl<W: Write> Printer<W> {
                         .tool_respond("tool", Some(call_id), &output.output)?;
                 }
             }
-            RunItemStreamName::MessageOutputCreated => {
-                if self.saw_tool {
-                    self.out.next_turn()?;
-                    self.saw_tool = false;
+            RunItemStreamName::ReasoningItemCreated => {
+                self.advance_turn_if_needed()?;
+                // A provider that sends no reasoning deltas hands over the whole item here.
+                if !self.streamed_reasoning {
+                    let text = print::reasoning_text(item);
+                    if !text.is_empty() {
+                        self.out.reasoning(&text)?;
+                    }
                 }
+                self.streamed_reasoning = false;
+            }
+            RunItemStreamName::MessageOutputCreated => {
+                self.advance_turn_if_needed()?;
                 // A model that does not stream deltas hands over the whole message here.
                 if !self.streamed_text {
                     if let RunItem::Message(message) = item {
@@ -168,7 +180,7 @@ impl<W: Write> Printer<W> {
 
 #[cfg(test)]
 mod tests {
-    use opai_agents::{ToolCallItem, ToolCallOutputItem};
+    use opai_agents::{ReasoningItem, ToolCallItem, ToolCallOutputItem};
     use serde_json::json;
 
     use super::*;
@@ -260,5 +272,52 @@ mod tests {
             output.find("[1][tool][two][2] request").unwrap()
                 < output.find("[1][tool][one][1] respond").unwrap()
         );
+    }
+
+    fn reasoning_item(text: &str) -> StreamEvent {
+        StreamEvent::RunItem {
+            name: RunItemStreamName::ReasoningItemCreated,
+            item: RunItem::Reasoning(ReasoningItem {
+                agent_name: "A".into(),
+                raw_item: json!({
+                    "type": "reasoning",
+                    "summary": [{"text": text, "type": "summary_text"}]
+                }),
+            }),
+        }
+    }
+
+    #[test]
+    fn a_whole_reasoning_item_is_printed_when_no_deltas_arrived() {
+        let mut printer = Printer::with_writer(Vec::new(), false);
+        printer.out.without_color();
+        printer
+            .feed(&StreamEvent::AgentUpdated {
+                agent_name: "A".into(),
+            })
+            .unwrap();
+        printer.feed(&reasoning_item("think it through")).unwrap();
+        printer.finish().unwrap();
+        let output = String::from_utf8(printer.out.into_inner()).unwrap();
+        assert!(output.contains("[1][reasoning]\n        think it through\n"));
+    }
+
+    #[test]
+    fn reasoning_deltas_are_not_printed_twice_when_the_item_arrives_whole() {
+        let mut printer = Printer::with_writer(Vec::new(), false);
+        printer.out.without_color();
+        printer
+            .feed(&StreamEvent::AgentUpdated {
+                agent_name: "A".into(),
+            })
+            .unwrap();
+        printer
+            .feed(&delta("response.reasoning_summary_text.delta", "streamed"))
+            .unwrap();
+        printer.feed(&reasoning_item("streamed")).unwrap();
+        printer.finish().unwrap();
+        let output = String::from_utf8(printer.out.into_inner()).unwrap();
+        assert_eq!(output.matches("[1][reasoning]").count(), 1);
+        assert_eq!(output.matches("streamed").count(), 1);
     }
 }

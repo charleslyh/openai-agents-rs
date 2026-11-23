@@ -730,9 +730,10 @@ pub fn tool_respond<'a>(name: &str, call_id: Option<&str>, output: impl Into<Pay
 ///
 /// Unlike [`transcript`], this reads stored history (possibly across many runs) rather than the
 /// new items of one run. The blocks are indented under one tagged note, their text starts at one
-/// aligned column, and long messages are folded into one trimmed line. A reasoning item stores
-/// only its `summary`, so it has no text to print and is skipped; the label reports both the
-/// number of lines shown and the number of items actually stored.
+/// aligned column, and long messages are folded into one trimmed line. Reasoning items are
+/// printed too: their text usually lives in `summary` rather than `content`. The label reports
+/// both the number of lines shown and the number of items actually stored, in case an item
+/// (e.g. a tool call) carries no text at all.
 pub async fn history(
     session: &Arc<dyn Session>,
     label: &str,
@@ -785,22 +786,37 @@ fn history_summary(shown: usize, stored: usize) -> String {
     }
 }
 
+/// Text carried by a stored or completed item.
+///
+/// Responses reasoning items keep it in `summary`, Chat Completions ones in `content`; either
+/// field may be a plain string or an array of `{"text": ..}` parts. Both `stored_item_text` and
+/// `reasoning_text` use this, so a reasoning item is never dropped because of its shape.
+fn item_text(value: &Value) -> String {
+    let mut pieces = Vec::new();
+    for key in ["content", "summary"] {
+        let text = match &value[key] {
+            Value::String(s) => s.clone(),
+            Value::Array(parts) => parts
+                .iter()
+                .filter_map(|part| part["text"].as_str())
+                .collect::<Vec<_>>()
+                .join(""),
+            _ => String::new(),
+        };
+        if !text.is_empty() {
+            pieces.push(text);
+        }
+    }
+    pieces.join("\n")
+}
+
 fn stored_item_text(item: &Value) -> (String, String) {
     let role = item["role"]
         .as_str()
         .or_else(|| item["type"].as_str())
         .unwrap_or("?")
         .to_string();
-    let text = match &item["content"] {
-        Value::String(s) => s.clone(),
-        Value::Array(parts) => parts
-            .iter()
-            .filter_map(|part| part["text"].as_str())
-            .collect::<Vec<_>>()
-            .join(""),
-        _ => String::new(),
-    };
-    (role, text)
+    (role, item_text(item))
 }
 
 /// Print a completed run: user input, agent header and every transcript item in order.
@@ -874,20 +890,9 @@ fn write_items<W: Write>(printer: &mut Printer<W>, items: &[RunItem]) -> io::Res
     printer.finish()
 }
 
-fn reasoning_text(item: &RunItem) -> String {
-    let value = item.raw_item();
-    value["summary"]
-        .as_array()
-        .map(|parts| {
-            parts
-                .iter()
-                .filter_map(|part| part["text"].as_str())
-                .collect::<Vec<_>>()
-                .join("")
-        })
-        .filter(|text| !text.is_empty())
-        .or_else(|| value["content"].as_str().map(str::to_string))
-        .unwrap_or_default()
+/// Text of a completed reasoning item, whatever shape the provider used to store it.
+pub(crate) fn reasoning_text(item: &RunItem) -> String {
+    item_text(item.raw_item())
 }
 
 fn tool_call_parts(value: &Value) -> (String, String, String) {
@@ -1052,7 +1057,7 @@ mod tests {
         let items = vec![
             RunItem::Reasoning(ReasoningItem {
                 agent_name: "A".into(),
-                raw_item: json!({ "content": "plan" }),
+                raw_item: json!({"type": "reasoning", "summary": [{"text": "plan"}]}),
             }),
             RunItem::ToolCall(ToolCallItem {
                 agent_name: "A".into(),
@@ -1065,7 +1070,7 @@ mod tests {
             }),
             RunItem::Reasoning(ReasoningItem {
                 agent_name: "A".into(),
-                raw_item: json!({ "content": "relay" }),
+                raw_item: json!({"type": "reasoning", "content": [{"text": "relay", "type": "reasoning_text"}]}),
             }),
             RunItem::Message(MessageOutputItem {
                 agent_name: "A".into(),
@@ -1226,12 +1231,57 @@ mod tests {
     }
 
     #[test]
-    fn reasoning_items_have_no_printable_text() {
+    fn stored_reasoning_items_expose_their_text() {
         let (role, text) = stored_item_text(&json!({
             "type": "reasoning",
             "summary": [{"text": "internal thought", "type": "summary_text"}]
         }));
         assert_eq!(role, "reasoning");
-        assert!(text.is_empty());
+        assert_eq!(text, "internal thought");
+
+        let (role, text) = stored_item_text(&json!({
+            "type": "reasoning",
+            "content": [{"text": "chat thought", "type": "reasoning_text"}],
+            "summary": []
+        }));
+        assert_eq!(role, "reasoning");
+        assert_eq!(text, "chat thought");
+    }
+
+    #[test]
+    fn reasoning_text_reads_both_provider_shapes() {
+        let summary = RunItem::Reasoning(ReasoningItem {
+            agent_name: "A".into(),
+            raw_item: json!({"type": "reasoning", "summary": [{"text": "plan"}]}),
+        });
+        let content = RunItem::Reasoning(ReasoningItem {
+            agent_name: "A".into(),
+            raw_item: json!({
+                "type": "reasoning",
+                "content": [{"text": "think", "type": "reasoning_text"}]
+            }),
+        });
+        assert_eq!(reasoning_text(&summary), "plan");
+        assert_eq!(reasoning_text(&content), "think");
+    }
+
+    #[test]
+    fn history_prints_reasoning_instead_of_skipping_it() {
+        let (role, text) = stored_item_text(&json!({
+            "type": "reasoning",
+            "summary": [{"text": "internal thought", "type": "summary_text"}]
+        }));
+        assert_eq!(history_header(&role), "reasoning");
+        assert!(!text.is_empty());
+        let style = RoleStyle {
+            indent: BODY_INDENT,
+            inline: true,
+            content_column: 27,
+            one_line: true,
+            ..Default::default()
+        };
+        let output = printed("", |p| p.role_styled("reasoning", &text, &style).unwrap());
+        assert!(output.contains("[reasoning]"));
+        assert!(output.contains("internal thought"));
     }
 }
