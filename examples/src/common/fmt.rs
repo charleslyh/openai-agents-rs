@@ -374,6 +374,11 @@ pub fn tool_request<'a>(name: &str, call_id: Option<&str>, arguments: impl Into<
     let _ = Printer::new("").tool_request(name, call_id, arguments);
 }
 
+/// Print a tool-call result from a place that has no printer (e.g. a tool function).
+pub fn tool_result<'a>(name: &str, call_id: Option<&str>, output: impl Into<Payload<'a>>) {
+    let _ = Printer::new("").tool_result(name, call_id, output);
+}
+
 /// Print a completed run: user input, agent header and every transcript item in order.
 pub fn transcript(agent: &str, input: &str, result: &RunResult) {
     let mut printer = Printer::new(agent);

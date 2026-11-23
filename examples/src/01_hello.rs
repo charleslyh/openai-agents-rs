@@ -30,6 +30,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     .await?;
 
     // The final output is a JSON value; `final_output_as_str` is the text view of it.
-    println!("{}", result.final_output_as_str().unwrap_or_default());
+    common::fmt::final_output(
+        "Assistant",
+        result.final_output_as_str().unwrap_or_default(),
+    );
     Ok(())
 }

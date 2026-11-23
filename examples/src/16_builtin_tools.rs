@@ -57,8 +57,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .tools(tools);
 
         let input = common::example_input("What is 12.5% of 480, and what time is it in +09:00?");
-        let result = Runner::run(&agent, input, RunOptions::new()).await?;
-        println!("{}", result.final_output_as_str().unwrap_or_default());
+        let result = Runner::run(&agent, input.clone(), RunOptions::new()).await?;
+        common::fmt::transcript("Assistant", &input, &result);
         return Ok(());
     }
 
@@ -121,7 +121,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         })
         .collect();
     for ((name, args, why), output) in calls.iter().zip(outputs) {
-        println!("{name}({args})  [{why}]\n  -> {output}\n");
+        common::fmt::tool_request(name, None, args);
+        common::fmt::tool_result(name, None, output);
+        common::fmt::note(why);
     }
 
     // The model only sees a generic failure for a refused call, so the reason does not leak.

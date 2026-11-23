@@ -18,7 +18,6 @@ use opai_agents::{function_tool, Agent, RunOptions, Runner, ToolExecutionConfig}
 /// Get the weather for one city.
 #[function_tool]
 async fn get_weather(city: String) -> String {
-    println!("[tool] get_weather({city})");
     tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     format!("The weather in {city} is sunny, 18C.")
 }
@@ -47,6 +46,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // about 0.5 s instead of 1 s.
     let input = "Compare the weather in Paris and Tokyo.";
     let result = Runner::run(&agent, input, options).await?;
-    println!("{}", result.final_output_as_str().unwrap_or_default());
+    common::fmt::transcript("Weather", input, &result);
     Ok(())
 }

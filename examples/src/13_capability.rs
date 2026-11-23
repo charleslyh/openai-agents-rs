@@ -75,12 +75,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let input = "What is 6 times 7?";
     for (label, agent) in [("mounted", &with_capability), ("by hand", &by_hand)] {
+        common::fmt::note(label);
         match Runner::run(agent, input, RunOptions::new()).await {
-            Ok(result) => println!(
-                "{label}: {}",
-                result.final_output_as_str().unwrap_or_default()
+            Ok(result) => common::fmt::final_output(
+                "Support",
+                result.final_output_as_str().unwrap_or_default(),
             ),
-            Err(e) => println!("{label}: {e}"),
+            Err(e) => common::fmt::note(&e.to_string()),
         }
     }
     Ok(())

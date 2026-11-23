@@ -49,10 +49,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     ] {
         let options = RunOptions::new().session(Arc::clone(&session));
         let result = Runner::run(&agent, input, options).await?;
-        println!("user> {input}");
-        println!(
-            "agent> {}",
-            result.final_output_as_str().unwrap_or_default()
+        common::fmt::user(input);
+        common::fmt::final_output(
+            "Assistant",
+            result.final_output_as_str().unwrap_or_default(),
         );
 
         // Read the wrapped store directly to see what is really kept. The summary is stored as
@@ -63,11 +63,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .and_then(|c| c.as_str())
                 .is_some_and(|c| c.starts_with("<conversation_summary>"))
         });
-        println!(
+        common::fmt::note(&format!(
             "stored items: {}{}",
             items.len(),
             if compacted { " (compacted)" } else { "" }
-        );
+        ));
     }
     Ok(())
 }

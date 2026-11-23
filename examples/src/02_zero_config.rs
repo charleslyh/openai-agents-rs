@@ -26,6 +26,8 @@
 //! Plain `http://` to a non-loopback host also needs `AGENTS_PROVIDER_INSECURE_HTTP=1`, because
 //! the key and the conversation cross the network in clear text: use it on a trusted network only.
 
+mod common;
+
 use opai_agents::prelude::*;
 
 #[tokio::main]
@@ -33,7 +35,10 @@ async fn main() -> Result<(), AgentsError> {
     // `opai_agents::run` builds an agent and picks a provider from the environment: whichever
     // known API key is set, or the offline model when `AGENTS_OFFLINE=1`.
     match opai_agents::run("You answer in one short sentence.", "What is Rust?").await {
-        Ok(result) => println!("{}", result.final_output_as_str().unwrap_or_default()),
+        Ok(result) => common::fmt::final_output(
+            "Assistant",
+            result.final_output_as_str().unwrap_or_default(),
+        ),
         Err(e) => {
             // Nothing configured is a normal way to start: say what to set.
             eprintln!("{e}");

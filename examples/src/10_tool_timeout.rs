@@ -27,7 +27,6 @@ fn slow_report(behavior: ToolTimeoutBehavior) -> FunctionTool {
         "slow_report",
         "Build the quarterly report (takes a long time)",
         |_ctx, ()| async move {
-            println!("[tool] slow_report started");
             tokio::time::sleep(Duration::from_secs(30)).await;
             Ok(json!("report ready"))
         },
@@ -56,9 +55,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let input = "Build the quarterly report.";
     match Runner::run(&agent, input, RunOptions::default()).await {
-        Ok(result) => println!("{}", result.final_output_as_str().unwrap_or_default()),
+        Ok(result) => common::fmt::transcript("Ops", input, &result),
         // Only reachable with `RaiseException`; match the variant to handle it separately.
-        Err(AgentsError::ToolTimeout(e)) => println!("run aborted by tool timeout: {e}"),
+        Err(AgentsError::ToolTimeout(e)) => {
+            common::fmt::note(&format!("run aborted by tool timeout: {e}"))
+        }
         Err(e) => return Err(e.into()),
     }
     Ok(())

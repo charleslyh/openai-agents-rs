@@ -34,10 +34,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // into the model input and appends this run's items when it finishes.
         let options = RunOptions::new().session(Arc::clone(&session));
         let result = Runner::run(&agent, input, options).await?;
-        println!("user> {input}");
-        println!(
-            "agent> {}",
-            result.final_output_as_str().unwrap_or_default()
+        common::fmt::user(input);
+        common::fmt::final_output(
+            "Assistant",
+            result.final_output_as_str().unwrap_or_default(),
         );
     }
     Ok(())

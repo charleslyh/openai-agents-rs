@@ -37,7 +37,11 @@ fn flaky_inventory() -> FunctionTool {
             let calls = Arc::clone(&calls);
             async move {
                 let n = calls.fetch_add(1, Ordering::SeqCst) + 1;
-                println!("[tool] flaky_inventory call #{n} for `{item}`");
+                common::fmt::tool_request(
+                    "flaky_inventory",
+                    None,
+                    &serde_json::json!({ "item": item }),
+                );
 
                 // A tool error does not end the run: the message goes back to the model as the
                 // tool result, so it can read the cause and decide to retry or give up.
@@ -62,6 +66,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let input = "Check warehouse inventory for widget A.";
     let result = Runner::run(&agent, input, RunOptions::default()).await?;
-    println!("{}", result.final_output_as_str().unwrap_or_default());
+    common::fmt::user(input);
+    common::fmt::final_output("Ops", result.final_output_as_str().unwrap_or_default());
     Ok(())
 }
