@@ -18,9 +18,10 @@
 //!
 //! Labels are colored when stdout is a terminal (`NO_COLOR` disables, `FORCE_COLOR` enables),
 //! reasoning content is dimmed, and JSON payloads are pretty-printed with matching indentation.
-//! Consecutive deltas of the same kind share one block, and tool calls are grouped into one
-//! `[request]` and one `[result]` block per turn instead of repeating the marker for each call.
-//! Long lines wrap at `COLUMNS` (80 by default) with a matching continuation indent, so terminal
+//! Consecutive deltas of the same kind share one block. Tool calls are queued until the tool phase
+//! ends, then printed as adjacent `[request]` lines followed by adjacent `[result]` lines, with the
+//! call's `name-id` on its marker line. Long lines wrap at `COLUMNS` (80 by default) with a matching
+//! continuation indent, so terminal
 //! wrapping cannot push the text back to column zero; [`Printer::wrap_width`] overrides it.
 //!
 //! [`Printer`] is the stateful form used for streaming; the free functions cover one-shot prints
@@ -34,7 +35,6 @@ use serde_json::Value;
 
 const INDENT: &str = "    ";
 const BODY_INDENT: &str = "        ";
-const TOOL_PAYLOAD_INDENT: &str = "            ";
 
 /// Wrap at the terminal width reported by `COLUMNS`; 80 is a safe fallback for pipes and CI.
 fn terminal_width() -> usize {
@@ -386,11 +386,10 @@ impl<W: Write> Printer<W> {
                 ToolKind::Request => ("[toolcall][request]", self.palette.request),
                 ToolKind::Result => ("[toolcall][result]", self.palette.result),
             };
-            self.marker(&format!("[{}]{marker}", self.turn), color)?;
             for entry in group {
-                self.write_line(&entry.label, BODY_INDENT)?;
+                self.marker(&format!("[{}]{marker} {}", self.turn, entry.label), color)?;
                 for line in entry.payload.lines() {
-                    self.write_line(line, TOOL_PAYLOAD_INDENT)?;
+                    self.write_line(line, BODY_INDENT)?;
                 }
             }
         }
@@ -625,16 +624,14 @@ mod tests {
                 "[agent(Assistant)]\n",
                 "    [1][reasoning]\n",
                 "        thinking\n",
-                "    [1][toolcall][request]\n",
-                "        weather-call_1\n",
-                "            {\n",
-                "              \"city\": \"Tokyo\"\n",
-                "            }\n",
-                "    [1][toolcall][result]\n",
-                "        weather-call_1\n",
-                "            {\n",
-                "              \"temp\": 18\n",
-                "            }\n",
+                "    [1][toolcall][request] weather-call_1\n",
+                "        {\n",
+                "          \"city\": \"Tokyo\"\n",
+                "        }\n",
+                "    [1][toolcall][result] weather-call_1\n",
+                "        {\n",
+                "          \"temp\": 18\n",
+                "        }\n",
                 "    [1][text]\n",
                 "        It is 18C\n",
             )
@@ -665,15 +662,14 @@ mod tests {
             output,
             concat!(
                 "[agent(A)]\n",
-                "    [1][toolcall][request]\n",
-                "        echo\n",
-                "            {\"x\":1}\n",
+                "    [1][toolcall][request] echo\n",
+                "        {\"x\":1}\n",
             )
         );
     }
 
     #[test]
-    fn repeated_agent_and_tool_calls_merge_into_one_block_each() {
+    fn repeated_agent_keeps_reasoning_open_and_tool_markers_stay_grouped() {
         let output = printed("A", |p| {
             p.pretty(false);
             p.agent("A").unwrap();
@@ -686,11 +682,19 @@ mod tests {
             p.tool_result("two", Some("2"), r#"{"ok":true}"#).unwrap();
         });
         assert_eq!(output.matches("[1][reasoning]").count(), 1);
-        assert_eq!(output.matches("[1][toolcall][request]").count(), 1);
-        assert_eq!(output.matches("[1][toolcall][result]").count(), 1);
+        assert_eq!(output.matches("[1][toolcall][request] ").count(), 2);
+        assert_eq!(output.matches("[1][toolcall][result] ").count(), 2);
         assert!(output.contains("[1][reasoning]\n        a b\n"));
-        assert!(output.contains("        one-1\n            {\"x\":1}\n"));
-        assert!(output.contains("        two-2\n            {\"y\":2}\n"));
+        assert!(output.contains("[1][toolcall][request] one-1\n        {\"x\":1}\n"));
+        assert!(output.contains("[1][toolcall][request] two-2\n        {\"y\":2}\n"));
+        assert!(
+            output.find("[1][toolcall][request] one-1").unwrap()
+                < output.find("[1][toolcall][request] two-2").unwrap()
+        );
+        assert!(
+            output.find("[1][toolcall][request] two-2").unwrap()
+                < output.find("[1][toolcall][result] one-1").unwrap()
+        );
     }
 
     #[test]

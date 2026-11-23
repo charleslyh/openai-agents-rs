@@ -2,10 +2,11 @@
 //!
 //! [`Printer::feed`] takes each [`StreamEvent`] and prints what a person wants to read in the
 //! shared transcript blocks: thinking and answer text as they arrive (a typewriter), with all
-//! consecutive deltas of a kind in one block, and all tool calls of a turn grouped into one
-//! request block and one result block. An example keeps only what is its own, such as cancelling
-//! after a number of deltas.
+//! consecutive deltas of a kind in one block, and a turn's tool calls queued until the tool phase
+//! ends so request markers stay together and result markers stay together. An example keeps only
+//! what is its own, such as cancelling after a number of deltas.
 
+use std::collections::HashMap;
 use std::io::{self, Write};
 
 use opai_agents::model::wire_events::{self, WireEvent};
@@ -23,8 +24,7 @@ pub struct Printer<W: Write = io::Stdout> {
     show_steps: bool,
     /// Whether a tool call happened since the last answer, so the next turn starts.
     saw_tool: bool,
-    last_tool: String,
-    last_call_id: String,
+    tool_names: HashMap<String, String>,
     /// Characters of thinking seen so far.
     pub reasoning_chars: usize,
     /// Text deltas of the answer seen so far.
@@ -52,8 +52,7 @@ impl<W: Write> Printer<W> {
             streamed_text: false,
             show_steps,
             saw_tool: false,
-            last_tool: String::new(),
-            last_call_id: String::new(),
+            tool_names: HashMap::new(),
             reasoning_chars: 0,
             text_deltas: 0,
         }
@@ -110,8 +109,7 @@ impl<W: Write> Printer<W> {
                     .map(str::to_string)
                     .unwrap_or_else(|| value["arguments"].to_string());
                 self.out.tool_request(&tool, Some(&call_id), &arguments)?;
-                self.last_tool = tool;
-                self.last_call_id = call_id;
+                self.tool_names.insert(call_id, tool);
                 self.saw_tool = true;
             }
             RunItemStreamName::ToolOutput if self.show_steps => {
@@ -121,11 +119,11 @@ impl<W: Write> Printer<W> {
                         .as_str()
                         .or_else(|| value["id"].as_str())
                         .unwrap_or("?");
-                    let name = if self.last_call_id == call_id {
-                        self.last_tool.clone()
-                    } else {
-                        "tool".to_string()
-                    };
+                    let name = self
+                        .tool_names
+                        .get(call_id)
+                        .cloned()
+                        .unwrap_or_else(|| "tool".to_string());
                     self.out.tool_result(&name, Some(call_id), &output.output)?;
                 }
             }
@@ -226,7 +224,7 @@ mod tests {
     }
 
     #[test]
-    fn parallel_tool_calls_share_one_block_per_kind() {
+    fn parallel_tool_calls_group_requests_then_results() {
         let mut printer = Printer::with_writer(Vec::new(), true);
         printer.out.without_color();
         printer
@@ -247,9 +245,13 @@ mod tests {
         let output = String::from_utf8(printer.out.into_inner()).unwrap();
         assert!(output.contains("[agent(A)]\n"));
         assert_eq!(output.matches("[1][reasoning]").count(), 1);
-        assert_eq!(output.matches("[1][toolcall][request]").count(), 1);
-        assert_eq!(output.matches("[1][toolcall][result]").count(), 1);
-        assert!(output.contains("        one-1\n"));
-        assert!(output.contains("        two-2\n"));
+        assert_eq!(output.matches("[1][toolcall][request] ").count(), 2);
+        assert_eq!(output.matches("[1][toolcall][result] ").count(), 2);
+        assert!(output.contains("[1][toolcall][request] one-1\n"));
+        assert!(output.contains("[1][toolcall][request] two-2\n"));
+        assert!(
+            output.find("[1][toolcall][request] two-2").unwrap()
+                < output.find("[1][toolcall][result] one-1").unwrap()
+        );
     }
 }
