@@ -6,7 +6,6 @@
 //! ends so request markers stay together and respond markers stay together. An example keeps only
 //! what is its own, such as cancelling after a number of deltas.
 
-use std::collections::HashMap;
 use std::io::{self, Write};
 
 use opai_agents::model::wire_events::{self, WireEvent};
@@ -24,7 +23,6 @@ pub struct Printer<W: Write = io::Stdout> {
     show_steps: bool,
     /// Whether a tool call happened since the last answer, so the next turn starts.
     saw_tool: bool,
-    tool_names: HashMap<String, String>,
     /// Characters of thinking seen so far.
     pub reasoning_chars: usize,
     /// Text deltas of the answer seen so far.
@@ -52,7 +50,6 @@ impl<W: Write> Printer<W> {
             streamed_text: false,
             show_steps,
             saw_tool: false,
-            tool_names: HashMap::new(),
             reasoning_chars: 0,
             text_deltas: 0,
         }
@@ -109,7 +106,6 @@ impl<W: Write> Printer<W> {
                     .map(str::to_string)
                     .unwrap_or_else(|| value["arguments"].to_string());
                 self.out.tool_request(&tool, Some(&call_id), &arguments)?;
-                self.tool_names.insert(call_id, tool);
                 self.saw_tool = true;
             }
             RunItemStreamName::ToolOutput if self.show_steps => {
@@ -119,13 +115,9 @@ impl<W: Write> Printer<W> {
                         .as_str()
                         .or_else(|| value["id"].as_str())
                         .unwrap_or("?");
-                    let name = self
-                        .tool_names
-                        .get(call_id)
-                        .cloned()
-                        .unwrap_or_else(|| "tool".to_string());
+                    // The shared printer resolves the real tool name from the request's call_id.
                     self.out
-                        .tool_respond(&name, Some(call_id), &output.output)?;
+                        .tool_respond("tool", Some(call_id), &output.output)?;
                 }
             }
             RunItemStreamName::MessageOutputCreated => {

@@ -20,7 +20,9 @@
 //! reasoning content is dimmed, and JSON payloads are pretty-printed with matching indentation.
 //! Consecutive deltas of the same kind share one block. Tool calls are queued until the tool phase
 //! ends, then printed as adjacent `request` markers followed by adjacent `respond` markers, each
-//! written as `[index][tool][name][id] request/respond`. Long lines wrap at `COLUMNS` (120 by
+//! written as `[index][tool][name][id] request/respond`. A response usually carries only the
+//! `call_id`, so the printer remembers `call_id -> name` from the requests and resolves it.
+//! Long lines wrap at `COLUMNS` (120 by
 //! default) with a matching continuation indent, so terminal wrapping cannot push the text back
 //! to column zero; [`Printer::wrap_width`] overrides it.
 //!
@@ -29,6 +31,7 @@
 //! `Runner::run` examples). Both use short names, so `common::print::note(..)` matches
 //! `Printer::note(..)`.
 
+use std::collections::HashMap;
 use std::io::{self, IsTerminal, Write};
 
 use opai_agents::{ItemHelpers, RunItem, RunResult};
@@ -94,7 +97,8 @@ fn palette() -> Palette {
     }
 }
 
-/// Payload of a tool request or a tool response. Strings that hold JSON are pretty-printed too.
+/// Payload of a tool request or a tool response. JSON objects and arrays are pretty-printed;
+/// plain strings are printed as text without JSON quotes.
 pub enum Payload<'a> {
     Text(&'a str),
     Json(&'a Value),
@@ -121,6 +125,11 @@ impl<'a> From<&'a Value> for Payload<'a> {
 fn render(payload: Payload<'_>, pretty: bool) -> String {
     match payload {
         Payload::Json(value) => {
+            // A tool returning a plain string should read as text, not as a JSON string literal
+            // wrapped in quotes.
+            if let Some(text) = value.as_str() {
+                return text.to_string();
+            }
             if pretty {
                 serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
             } else {
@@ -130,6 +139,7 @@ fn render(payload: Payload<'_>, pretty: bool) -> String {
         Payload::Text(text) => {
             if pretty {
                 match serde_json::from_str::<Value>(text) {
+                    Ok(Value::String(unquoted)) => unquoted,
                     Ok(value) => {
                         serde_json::to_string_pretty(&value).unwrap_or_else(|_| text.to_string())
                     }
@@ -184,9 +194,12 @@ pub struct Printer<W: Write> {
     width: usize,
     column: usize,
     indent: &'static str,
-    /// Tool-call entries wait here until the tool phase ends, so calls of the same kind share
-    /// one block instead of repeating the marker for every call.
+    /// Tool-call entries wait here until the tool phase ends, so request markers stay together
+    /// and respond markers stay together.
     pending_tools: Vec<ToolEntry>,
+    /// Tool-call outputs usually carry only a `call_id`, not the tool name. Remember the name
+    /// from the request so the response marker can look it up.
+    tool_names: HashMap<String, String>,
 }
 
 impl Printer<io::Stdout> {
@@ -211,6 +224,7 @@ impl<W: Write> Printer<W> {
             column: 0,
             indent: BODY_INDENT,
             pending_tools: Vec::new(),
+            tool_names: HashMap::new(),
         }
     }
 
@@ -288,6 +302,10 @@ impl<W: Write> Printer<W> {
         call_id: Option<&str>,
         arguments: impl Into<Payload<'a>>,
     ) -> io::Result<()> {
+        if let Some(call_id) = call_id {
+            self.tool_names
+                .insert(call_id.to_string(), name.to_string());
+        }
         self.pending_tools.push(ToolEntry {
             kind: ToolKind::Request,
             name: name.to_string(),
@@ -298,15 +316,18 @@ impl<W: Write> Printer<W> {
     }
 
     /// Queue a tool-call response. It is written with the other responses when the tool phase ends.
+    /// The name is looked up from the request's `call_id`; the argument is only a fallback for
+    /// responses whose request was not printed through this printer.
     pub fn tool_respond<'a>(
         &mut self,
         name: &str,
         call_id: Option<&str>,
         output: impl Into<Payload<'a>>,
     ) -> io::Result<()> {
+        let resolved = call_id.and_then(|id| self.tool_names.get(id).cloned());
         self.pending_tools.push(ToolEntry {
             kind: ToolKind::Respond,
-            name: name.to_string(),
+            name: resolved.unwrap_or_else(|| name.to_string()),
             call_id: call_id.map(str::to_string),
             payload: render(output.into(), self.pretty),
         });
@@ -720,5 +741,18 @@ mod tests {
             p.delta(Section::Reasoning, "0123456789abcdefghij").unwrap();
         });
         assert!(output.contains("[1][reasoning]\n        0123456789a\n        bcdefghij\n"));
+    }
+
+    #[test]
+    fn respond_looks_up_the_tool_name_and_prints_plain_strings_unquoted() {
+        let output = printed("A", |p| {
+            p.tool_request("get_weather", Some("call_1"), r#"{"city":"Tokyo"}"#)
+                .unwrap();
+            let response = Value::String("sunny, 14-20C".to_string());
+            p.tool_respond("tool", Some("call_1"), &response).unwrap();
+        });
+        assert!(output.contains("[1][tool][get_weather][call_1] respond\n        sunny, 14-20C\n"));
+        assert!(!output.contains("[1][tool][tool]"));
+        assert!(!output.contains("\"sunny"));
     }
 }
