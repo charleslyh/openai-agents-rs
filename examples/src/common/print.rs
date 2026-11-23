@@ -625,11 +625,13 @@ pub fn tool_respond<'a>(name: &str, call_id: Option<&str>, output: impl Into<Pay
     let _ = printer.finish();
 }
 
-/// Print everything a session currently holds as a compact, tagged note block.
+/// Print the readable part of a session's stored history as a compact, tagged note block.
 ///
 /// Unlike [`transcript`], this reads stored history (possibly across many runs) rather than the
 /// new items of one run. The label and every stored role are printed as colored `[tag]` prefixes,
-/// so a snapshot line cannot be mistaken for a bare `user:` / `assistant:` message.
+/// so a snapshot line cannot be mistaken for a bare `user:` / `assistant:` message. A reasoning
+/// item stores only its `summary`, so it has no text to print and is skipped; the label then
+/// reports both the number of lines shown and the number of items actually stored.
 pub async fn history(
     session: &Arc<dyn Session>,
     label: &str,
@@ -638,7 +640,6 @@ pub async fn history(
     let mut roles: Vec<(String, String)> = Vec::new();
     for item in &items {
         let (role, text) = stored_item_text(item);
-        // Reasoning items carry no text; a bare "reasoning" tag only adds noise.
         if !text.is_empty() {
             roles.push((role, text));
         }
@@ -647,10 +648,19 @@ pub async fn history(
         .iter()
         .map(|(role, text)| (role.as_str(), text.as_str()))
         .collect();
-    let summary = format!("{} stored items", items.len());
+    let summary = history_summary(tagged.len(), items.len());
     let mut printer = Printer::new("");
     printer.tagged_note(label, &summary, &tagged)?;
     Ok(())
+}
+
+/// Count only the lines that are actually printed, while keeping the skipped items visible.
+fn history_summary(shown: usize, stored: usize) -> String {
+    if shown == stored {
+        format!("{stored} stored items")
+    } else {
+        format!("{shown} shown of {stored} stored items")
+    }
 }
 
 fn stored_item_text(item: &Value) -> (String, String) {
@@ -1009,5 +1019,22 @@ mod tests {
             "{}[user]{} My name is Mina.",
             ANSI.role, ANSI.reset
         )));
+    }
+
+    #[test]
+    fn history_label_counts_printed_lines_and_accounts_for_skipped_items() {
+        assert_eq!(history_summary(2, 2), "2 stored items");
+        assert_eq!(history_summary(4, 6), "4 shown of 6 stored items");
+        assert_eq!(history_summary(0, 2), "0 shown of 2 stored items");
+    }
+
+    #[test]
+    fn reasoning_items_have_no_printable_text() {
+        let (role, text) = stored_item_text(&json!({
+            "type": "reasoning",
+            "summary": [{"text": "internal thought", "type": "summary_text"}]
+        }));
+        assert_eq!(role, "reasoning");
+        assert!(text.is_empty());
     }
 }
