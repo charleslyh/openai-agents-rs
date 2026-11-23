@@ -21,13 +21,12 @@ workspace = true
 # One entry per file in `src/`; `src/common/` is a module, not an example, so it is not listed.
 #
 # The `NN_` prefixes order the directory for a reader working through it top to bottom: first the
-# smallest agent and the zero-configuration one, then one group per web-demo checklist item (see
-# `demo/web/assets/index.html`): conversation and memory, tools, multi-agent, safety and
-# governance, output and observability, run control. The number is the position in this file, so
-# when you add an example put it at the end of its group and renumber the ones after it (`git mv`
-# keeps the history). The prefixes are *not* part of the target name: `name` stays a bare
-# identifier, so the command is `cargo run -p opai-agents-examples --example hello`, not
-# `--example 01_hello`.
+# smallest agent, then one group per web-demo checklist item (see `demo/web/assets/index.html`):
+# conversation and memory, tools, multi-agent, safety and governance, output and observability,
+# run control. The number is the file's prefix; a removed example leaves a gap so the rest keep
+# their history. New examples go at the end of their group with the next free number. The prefixes
+# are *not* part of the target name: `name` stays a bare identifier, so the command is
+# `cargo run -p opai-agents-examples --example hello`, not `--example 01_hello`.
 #
 # Adding a file means adding a section here — which is also where a per-example
 # `required-features` would go if one of them ever needs an extra facade feature. One example per
@@ -39,10 +38,6 @@ workspace = true
 [[example]]
 name = "hello"
 path = "src/01_hello.rs"
-
-[[example]]
-name = "zero_config"
-path = "src/02_zero_config.rs"
 
 # Conversation and memory
 [[example]]

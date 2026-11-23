@@ -93,33 +93,6 @@ pub use opai_agents_macros::function_tool;
 /// the `ToolMeta` trait of the same name and `TypedTool`.
 pub use opai_agents_macros::ToolMeta;
 
-/// Run one agent end to end, taking the provider from the environment (Rust-only, X-015).
-///
-/// The shortest thing that works: no `Agent`, no `ModelProvider`, no `RunOptions`. The provider is
-/// whatever the environment configures — a preset whose key is set, an endpoint declared with
-/// `AGENTS_PROVIDER_1_ENDPOINT`, or the offline model when `AGENTS_OFFLINE=1` — so the same line
-/// works before a key exists and after.
-///
-/// ```no_run
-/// # async fn go() -> Result<(), opai_agents_core::AgentsError> {
-/// let result = opai_agents::run("You answer in one sentence.", "What is Rust?").await?;
-/// println!("{}", result.final_output_as_str().unwrap_or_default());
-/// # Ok(())
-/// # }
-/// ```
-///
-/// With the `providers` feature off, no provider is installed and the run falls back to whatever
-/// [`Runtime`] has: with the `openai` feature, OpenAI from
-/// `OPENAI_API_KEY`.
-pub async fn run(
-    instructions: impl Into<String>,
-    input: impl Into<String>,
-) -> Result<RunResult, AgentsError> {
-    let agent = Agent::new("Assistant").instructions(instructions.into());
-    let options = zero_config_options()?;
-    Runner::run(&agent, input.into(), options).await
-}
-
 /// The model a run with no model named should use: `AGENTS_MODEL`, or `OPENAI_MODEL`, or what the
 /// discovered provider suggests, or [`FALLBACK_MODEL`].
 pub fn model_name_from_env() -> Option<String> {
