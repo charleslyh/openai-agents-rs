@@ -47,12 +47,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let result = Runner::run(&agent, question, RunOptions::default()).await?;
 
     // `final_output` is the validated JSON as a `serde_json::Value`.
-    common::fmt::print_user(question);
-    common::fmt::print_final_output("Weather", &result.final_output.to_string());
+    common::print::user(question);
+    common::print::final_output("Weather", &result.final_output.to_string());
 
     // `final_output_as` turns it into your type. This is why the example needs no parsing code.
     let report: WeatherReport = result.final_output_as::<WeatherReport>()?;
-    common::fmt::print_note(&format!(
+    common::print::note(&format!(
         "{}: {}°C — {}",
         report.city, report.celsius, report.summary
     ));

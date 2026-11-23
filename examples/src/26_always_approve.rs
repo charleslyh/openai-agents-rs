@@ -17,7 +17,7 @@ use opai_agents::{function_tool, Agent, RunOptions, Runner};
 // for actions with side effects (money, deletes, e-mail).
 #[function_tool(needs_approval)]
 async fn pay(invoice_id: String) -> String {
-    common::fmt::print_tool_request(
+    common::print::tool_request(
         "pay",
         None,
         &serde_json::json!({ "invoice_id": invoice_id }),
@@ -36,18 +36,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .tools(vec![pay()]);
 
     let input = "Please pay invoices A100 and B200.";
-    common::fmt::print_user(input);
+    common::print::user(input);
     let mut result = Runner::run(&agent, input, RunOptions::default()).await?;
 
     // A run that reached an approval does not fail: it returns early with `interruptions` (the
     // pending calls) and can be resumed. Loop, because the model may ask again after resuming.
     while result.is_interrupted() {
-        common::fmt::print_note(&format!("interruptions={}", result.interruptions.len()));
+        common::print::note(&format!("interruptions={}", result.interruptions.len()));
         // `to_state` snapshots the paused run. Decisions are recorded on the state, then the
         // state is handed back to the runner.
         let mut state = result.to_state()?;
         for item in result.interruptions.clone() {
-            common::fmt::print_tool_request(&item.tool_name, Some(&item.call_id), &item.arguments);
+            common::print::tool_request(&item.tool_name, Some(&item.call_id), &item.arguments);
             if common::confirm("approve (sticky for rest of run)?")? {
                 // Sticky: subsequent `pay` calls in this run won't pause again.
                 state.approve(&item, true);
@@ -62,6 +62,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         result = Runner::run_state(&agent, state, RunOptions::default()).await?;
     }
 
-    common::fmt::print_final_output("cashier", result.final_output_as_str().unwrap_or_default());
+    common::print::final_output("cashier", result.final_output_as_str().unwrap_or_default());
     Ok(())
 }

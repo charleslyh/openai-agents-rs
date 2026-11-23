@@ -33,8 +33,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let input = "Hello!";
     let result = Runner::run(&agent, input, options).await?;
-    common::fmt::print_user(input);
-    common::fmt::print_final_output(
+    common::print::user(input);
+    common::print::final_output(
         "Assistant",
         result.final_output_as_str().unwrap_or_default(),
     );

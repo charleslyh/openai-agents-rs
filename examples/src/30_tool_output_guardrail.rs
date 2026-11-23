@@ -45,7 +45,7 @@ fn pii_redactor() -> ToolOutputGuardrail {
         // `reject_content` replaces the tool result with the given text. `allow` passes the
         // original through unchanged.
         if changed {
-            common::fmt::print_note("pii-redactor redacted the tool result");
+            common::print::note("pii-redactor redacted the tool result");
             ToolGuardrailFunctionOutput::reject_content(
                 redacted.join(" "),
                 json!({"redacted": true}),
@@ -90,9 +90,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let input = "Look up the customer record for Alice and quote it exactly.";
     let result = Runner::run(&agent, input, RunOptions::default()).await?;
-    common::fmt::print_user(input);
-    common::fmt::print_final_output("Billing", result.final_output_as_str().unwrap_or_default());
-    common::fmt::print_note(&format!(
+    common::print::user(input);
+    common::print::final_output("Billing", result.final_output_as_str().unwrap_or_default());
+    common::print::note(&format!(
         "tool output guardrail results: {}",
         result.tool_output_guardrail_results.len()
     ));

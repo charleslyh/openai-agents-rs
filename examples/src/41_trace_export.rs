@@ -57,18 +57,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .tools(vec![get_city_metrics()]);
 
     let input = "Give me the city metrics for Berlin.";
-    common::fmt::print_user(input);
+    common::print::user(input);
     let result = Runner::run(
         &agent,
         input,
         RunOptions::new().workflow_name("trace-export"),
     )
     .await?;
-    common::fmt::print_final_output("Ops", result.final_output_as_str().unwrap_or_default());
+    common::print::final_output("Ops", result.final_output_as_str().unwrap_or_default());
 
     // The writer is behind: ask it to catch up before the process ends.
     processor.force_flush();
-    common::fmt::print_note(&format!(
+    common::print::note(&format!(
         "exported to {} ({} events dropped)",
         path.display(),
         processor.dropped()

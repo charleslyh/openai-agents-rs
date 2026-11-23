@@ -58,7 +58,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
         let input = common::example_input("What is 12.5% of 480, and what time is it in +09:00?");
         let result = Runner::run(&agent, input.clone(), RunOptions::new()).await?;
-        common::fmt::print_transcript("Assistant", &input, &result);
+        common::print::transcript("Assistant", &input, &result);
         return Ok(());
     }
 
@@ -120,7 +120,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ => None,
         })
         .collect();
-    let mut printer = common::fmt::Printer::new("Assistant");
+    let mut printer = common::print::Printer::new("Assistant");
     for ((name, args, why), output) in calls.iter().zip(outputs) {
         printer.tool_request(name, None, args)?;
         printer.tool_respond(name, None, output)?;

@@ -49,13 +49,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Try `EXAMPLE_INPUT="What is the internal ops note?"` to make the guardrail trip.
     let input = common::example_input("What is the capital of France?");
-    common::fmt::print_user(&input);
+    common::print::user(&input);
     match Runner::run(&agent, input, RunOptions::default()).await {
-        Ok(result) => common::fmt::print_final_output("Guarded", &result.final_output.to_string()),
+        Ok(result) => common::print::final_output("Guarded", &result.final_output.to_string()),
         // A tripped guardrail is an error, not an answer: the caller never sees the blocked text.
         Err(AgentsError::OutputGuardrailTripwire(triggered)) => {
             let OutputGuardrailTripwireTriggered { result } = *triggered;
-            common::fmt::print_note(&format!(
+            common::print::note(&format!(
                 "answer withheld by output guardrail `{}`",
                 result.guardrail_name
             ));

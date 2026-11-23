@@ -24,9 +24,10 @@
 //! default) with a matching continuation indent, so terminal
 //! wrapping cannot push the text back to column zero; [`Printer::wrap_width`] overrides it.
 //!
-//! [`Printer`] is the stateful form used for streaming; the free functions cover one-shot prints
-//! from places that do not own a printer (tool functions, simple `Runner::run` examples). Free
-//! functions use a `print_` prefix; `Printer` methods keep the short names.
+//! [`Printer`] is the stateful form used for streaming; the free functions in `common::print`
+//! cover one-shot prints from places that do not own a printer (tool functions, simple
+//! `Runner::run` examples). Both use short names, so `common::print::note(..)` matches
+//! `Printer::note(..)`.
 
 use std::io::{self, IsTerminal, Write};
 
@@ -42,7 +43,7 @@ fn terminal_width() -> usize {
         .ok()
         .and_then(|value| value.parse().ok())
         .filter(|width| *width >= 20)
-        .unwrap_or(80)
+        .unwrap_or(120)
 }
 
 #[derive(Clone, Copy)]
@@ -484,44 +485,40 @@ impl<W: Write> Printer<W> {
 }
 
 /// Print one user input block.
-pub fn print_user(text: &str) {
+pub fn user(text: &str) {
     let _ = Printer::new("").user(text);
 }
 
 /// Print the agent's final answer as one text block.
-pub fn print_final_output(agent: &str, output: &str) {
+pub fn final_output(agent: &str, output: &str) {
     let _ = Printer::new(agent).text(output);
 }
 
 /// Print a short status line.
-pub fn print_note(text: &str) {
+pub fn note(text: &str) {
     let _ = Printer::new("").note(text);
 }
 
 /// Print a tool-call request from a place that has no printer (e.g. a tool function).
-pub fn print_tool_request<'a>(
-    name: &str,
-    call_id: Option<&str>,
-    arguments: impl Into<Payload<'a>>,
-) {
+pub fn tool_request<'a>(name: &str, call_id: Option<&str>, arguments: impl Into<Payload<'a>>) {
     let mut printer = Printer::new("");
     let _ = printer.tool_request(name, call_id, arguments);
     let _ = printer.finish();
 }
 
 /// Print a tool-call response from a place that has no printer (e.g. a tool function).
-pub fn print_tool_respond<'a>(name: &str, call_id: Option<&str>, output: impl Into<Payload<'a>>) {
+pub fn tool_respond<'a>(name: &str, call_id: Option<&str>, output: impl Into<Payload<'a>>) {
     let mut printer = Printer::new("");
     let _ = printer.tool_respond(name, call_id, output);
     let _ = printer.finish();
 }
 
 /// Print a completed run: user input, agent header and every transcript item in order.
-pub fn print_transcript(agent: &str, input: &str, result: &RunResult) {
+pub fn transcript(agent: &str, input: &str, result: &RunResult) {
     let mut printer = Printer::new(agent);
     let printed = write_transcript(&mut printer, input, result);
     if let Err(error) = printed {
-        print_note(&format!("could not format the transcript: {error}"));
+        note(&format!("could not format the transcript: {error}"));
     }
 }
 

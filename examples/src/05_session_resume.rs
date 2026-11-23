@@ -83,16 +83,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         if std::env::var_os("KEEP").is_none() {
             session.clear_session().await?;
         }
-        common::fmt::print_note("session");
+        common::print::note("session");
         common::chat::ask(&session, "run 1", "My name is Mina. Remember that.").await?;
         common::chat::ask(&session, "run 2", "My favourite colour is teal.").await?;
         common::chat::show_history(&session, "stored").await?;
 
-        common::fmt::print_note("terminate: session handle and agent dropped");
+        common::print::note("terminate: session handle and agent dropped");
     }
 
     // Reopen the same session by creating a new handle on the same storage.
-    common::fmt::print_note("reopen");
+    common::print::note("reopen");
     let session = open(&backend)?;
     common::chat::show_history(&session, "restored").await?;
 

@@ -71,7 +71,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         assert!(result.is_interrupted(), "the refund must wait for approval");
 
         for call in &result.interruptions {
-            common::fmt::print_tool_request(&call.tool_name, Some(&call.call_id), &call.arguments);
+            common::print::tool_request(&call.tool_name, Some(&call.call_id), &call.arguments);
         }
         store
             .save(
@@ -80,7 +80,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Some(Duration::from_secs(24 * 3600)),
             )
             .await?;
-        common::fmt::print_note(&format!(
+        common::print::note(&format!(
             "process 1: saved the run under `{KEY}` in {dir} (signed: {})",
             store.is_signed()
         ));
@@ -94,13 +94,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let Some(mut state) = store.load(KEY).await? else {
         return Err(format!("no paused run under `{KEY}` (expired or already resumed)").into());
     };
-    common::fmt::print_note(&format!(
+    common::print::note(&format!(
         "process 2: loaded `{KEY}`: {} pending call(s)",
         state.interruptions.len()
     ));
 
     for call in state.interruptions.clone() {
-        common::fmt::print_note(&format!("process 2: a human approves {}", call.tool_name));
+        common::print::note(&format!("process 2: a human approves {}", call.tool_name));
         // This is where a human's decision would be applied; the state records it.
         state.approve(&call, false);
     }
@@ -116,6 +116,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Delete once resumed, so the same approval cannot be replayed.
     store.delete(KEY).await?;
-    common::fmt::print_final_output("Support", result.final_output_as_str().unwrap_or_default());
+    common::print::final_output("Support", result.final_output_as_str().unwrap_or_default());
     Ok(())
 }

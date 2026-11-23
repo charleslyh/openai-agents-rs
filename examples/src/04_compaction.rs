@@ -49,8 +49,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     ] {
         let options = RunOptions::new().session(Arc::clone(&session));
         let result = Runner::run(&agent, input, options).await?;
-        common::fmt::print_user(input);
-        common::fmt::print_final_output(
+        common::print::user(input);
+        common::print::final_output(
             "Assistant",
             result.final_output_as_str().unwrap_or_default(),
         );
@@ -63,7 +63,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .and_then(|c| c.as_str())
                 .is_some_and(|c| c.starts_with("<conversation_summary>"))
         });
-        common::fmt::print_note(&format!(
+        common::print::note(&format!(
             "stored items: {}{}",
             items.len(),
             if compacted { " (compacted)" } else { "" }

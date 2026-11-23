@@ -38,7 +38,7 @@ fn known_city() -> ToolInputGuardrail {
         if KNOWN_CITIES.contains(&city.as_str()) {
             ToolGuardrailFunctionOutput::allow(json!({"city": city}))
         } else {
-            common::fmt::print_note(&format!("known-city rejected `{city}`"));
+            common::print::note(&format!("known-city rejected `{city}`"));
             ToolGuardrailFunctionOutput::reject_content(
                 format!(
                     "Blocked: unknown city. Supported cities: {}.",
@@ -81,11 +81,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // relay the error. Ask about Paris instead and the tool runs normally.
     let input = "What is the weather in Atlantis?";
     let result = Runner::run(&agent, input, RunOptions::default()).await?;
-    common::fmt::print_user(input);
-    common::fmt::print_final_output("Weather", result.final_output_as_str().unwrap_or_default());
+    common::print::user(input);
+    common::print::final_output("Weather", result.final_output_as_str().unwrap_or_default());
 
     // Every guardrail decision is recorded on the result, for audit or tests.
-    common::fmt::print_note(&format!(
+    common::print::note(&format!(
         "tool input guardrail results: {}",
         result.tool_input_guardrail_results.len()
     ));

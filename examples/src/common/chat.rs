@@ -8,7 +8,7 @@ use std::sync::Arc;
 use opai_agents::{Agent, RunOptions, Runner, Session};
 use serde_json::Value;
 
-use super::fmt;
+use super::print;
 
 /// A fresh agent. Nothing about it is stored: the history lives in the session, so a new
 /// agent given the same session continues the same session.
@@ -26,7 +26,7 @@ pub async fn ask(
     label: &str,
     question: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let mut printer = fmt::Printer::new("Assistant");
+    let mut printer = print::Printer::new("Assistant");
     printer.note(label)?;
     printer.user(question)?;
     let result = Runner::run(
@@ -48,7 +48,7 @@ pub async fn show_history(
     label: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let items = session.get_items(None).await?;
-    let mut printer = fmt::Printer::new("Assistant");
+    let mut printer = print::Printer::new("Assistant");
     printer.note(&format!("{label}: {} stored items", items.len()))?;
     for item in &items {
         let (role, text) = describe(item);

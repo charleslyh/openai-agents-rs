@@ -12,11 +12,11 @@ use std::io::{self, Write};
 use opai_agents::model::wire_events::{self, WireEvent};
 use opai_agents::{ItemHelpers, RunItem, RunItemStreamName, StreamEvent};
 
-use super::fmt::{self, Section};
+use super::print::{self, Section};
 
 /// Prints a stream of events in the shared transcript format and counts what went by.
 pub struct Printer<W: Write = io::Stdout> {
-    out: fmt::Printer<W>,
+    out: print::Printer<W>,
     agent: String,
     /// Whether the current model call's answer arrived as deltas (so it is not printed again whole).
     streamed_text: bool,
@@ -47,7 +47,7 @@ impl<W: Write> Printer<W> {
     /// Print to any writer, with or without tool-call blocks (useful for tests).
     pub fn with_writer(out: W, show_steps: bool) -> Self {
         Self {
-            out: fmt::Printer::to(out, ""),
+            out: print::Printer::to(out, ""),
             agent: String::new(),
             streamed_text: false,
             show_steps,
