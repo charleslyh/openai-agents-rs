@@ -65,8 +65,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .tools(vec![flaky_inventory()]);
 
     let input = "Check warehouse inventory for widget A.";
-    let result = Runner::run(&agent, input, RunOptions::default()).await?;
     common::print::user(input);
+    let result = Runner::run(&agent, input, RunOptions::default()).await?;
     common::print::final_output(&result);
     Ok(())
 }

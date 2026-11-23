@@ -89,8 +89,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .tools(vec![lookup_customer()]);
 
     let input = "Look up the customer record for Alice and quote it exactly.";
-    let result = Runner::run(&agent, input, RunOptions::default()).await?;
     common::print::user(input);
+    let result = Runner::run(&agent, input, RunOptions::default()).await?;
     common::print::final_output(&result);
     common::print::note(&format!(
         "tool output guardrail results: {}",

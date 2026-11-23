@@ -26,8 +26,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = RunOptions::new().tune(|s| s.include_usage = Some(true));
 
     let input = "Summarise what an agent SDK does.";
-    let result = Runner::run(&agent, input, options).await?;
     common::print::user(input);
+    let result = Runner::run(&agent, input, options).await?;
     common::print::final_output(&result);
 
     // `usage` adds up every model call of the run. A run with tools makes several, so

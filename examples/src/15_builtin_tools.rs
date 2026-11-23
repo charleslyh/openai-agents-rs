@@ -57,8 +57,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .tools(tools);
 
         let input = common::example_input("What is 12.5% of 480, and what time is it in +09:00?");
+        common::print::user(&input);
         let result = Runner::run(&agent, input.clone(), RunOptions::new()).await?;
-        common::print::transcript(&input, &result);
+        common::print::run_items(&result);
         return Ok(());
     }
 

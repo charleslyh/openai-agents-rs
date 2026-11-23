@@ -50,8 +50,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = RunOptions::new().context(Tenant { id: "acme".into() });
 
     let input = "Which tenant am I?";
-    let result = Runner::run(&agent, input, options).await?;
     common::print::user(input);
+    let result = Runner::run(&agent, input, options).await?;
     common::print::final_output(&result);
     Ok(())
 }

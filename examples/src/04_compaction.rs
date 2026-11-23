@@ -48,8 +48,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "What did we talk about?",
     ] {
         let options = RunOptions::new().session(Arc::clone(&session));
-        let result = Runner::run(&agent, input, options).await?;
         common::print::user(input);
+        let result = Runner::run(&agent, input, options).await?;
         common::print::final_output(&result);
 
         // Read the wrapped store directly to see what is really kept. The summary is stored as

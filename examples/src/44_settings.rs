@@ -32,8 +32,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .tune(|s| s.retry = Some(ModelRetrySettings::new(2, retry_policies::network_error())));
 
     let input = "Hello!";
-    let result = Runner::run(&agent, input, options).await?;
     common::print::user(input);
+    let result = Runner::run(&agent, input, options).await?;
     common::print::final_output(&result);
     Ok(())
 }
