@@ -47,7 +47,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // ---- 1 and 2. Interleaved runs: each user, then each user again. ----
-    println!("\n== interleaved sessions");
+    common::fmt::note("interleaved sessions");
     for (user, colour) in users {
         let session = session_for(&path, user)?;
         let message = format!("I am {user}. My favourite colour is {colour}.");
@@ -58,21 +58,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         common::chat::ask(&session, user, "What is my favourite colour?").await?;
     }
 
-    println!("\n== what each session holds (only its own messages)");
+    common::fmt::note("what each session holds (only its own messages)");
     for (user, _) in users {
         common::chat::show_history(&session_for(&path, user)?, user).await?;
     }
 
     // ---- 3. Independent lifecycle. ----
-    println!("\n== clear bob's session; the others are untouched");
+    common::fmt::note("clear bob's session; the others are untouched");
     session_for(&path, "bob")?.clear_session().await?;
     for (user, _) in users {
         let items = session_for(&path, user)?.get_items(None).await?.len();
-        println!("[{user}] {items} stored items");
+        common::fmt::note(&format!("{user}: {items} stored items"));
     }
 
     // ---- 4. Reopen from the file: the surviving sessions continue. ----
-    println!("\n== reopen alice and carol from the file");
+    common::fmt::note("reopen alice and carol from the file");
     for user in ["alice", "carol"] {
         let session = session_for(&path, user)?;
         common::chat::ask(

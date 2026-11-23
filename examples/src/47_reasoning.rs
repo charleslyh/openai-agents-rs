@@ -49,6 +49,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Streaming is where the thinking shows up: reasoning text arrives as its own events,
     // before the answer, and the printer shows it apart from the answer text.
+    common::fmt::user(&input);
     let mut streamed = Runner::run_streamed(agent, input, options);
     let mut printer = common::stream::Printer::text_only();
     while let Some(event) = streamed.next_event().await {
@@ -57,12 +58,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     printer.finish()?;
 
     if printer.reasoning_chars == 0 {
-        eprintln!(
-            "(no reasoning text was streamed: use a reasoning model, and with the Responses API \
-             an organization allowed to receive reasoning summaries)"
+        common::fmt::note(
+            "no reasoning text was streamed: use a reasoning model, and with the Responses API \
+             an organization allowed to receive reasoning summaries",
         );
     } else {
-        eprintln!("({} characters of thinking)", printer.reasoning_chars);
+        common::fmt::note(&format!(
+            "{} characters of thinking",
+            printer.reasoning_chars
+        ));
     }
     Ok(())
 }

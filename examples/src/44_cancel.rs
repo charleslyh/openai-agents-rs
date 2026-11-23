@@ -25,14 +25,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .instructions("You write short stories.")
         .model(common::model()?);
 
-    let mut streamed = Runner::run_streamed(
-        agent,
-        "Write a 200 word story about a lighthouse.",
-        RunOptions::default(),
-    )
-    // Without this, dropping the handle would leave the run going in the background (and
-    // billing you). With it, abandoning the handle stops the run too.
-    .cancel_on_drop(true);
+    let input = "Write a 200 word story about a lighthouse.";
+    common::fmt::user(input);
+    let mut streamed = Runner::run_streamed(agent, input, RunOptions::default())
+        // Without this, dropping the handle would leave the run going in the background (and
+        // billing you). With it, abandoning the handle stops the run too.
+        .cancel_on_drop(true);
 
     let mut printer = common::stream::Printer::text_only();
     while let Some(event) = streamed.next_event().await {
@@ -47,10 +45,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let deltas = printer.text_deltas;
 
     // A cancelled run is not an error: it ends normally and reports that it was cancelled.
-    println!(
+    common::fmt::note(&format!(
         "cancelled={} complete={} (after {deltas} deltas)",
         streamed.is_cancelled(),
         streamed.is_complete()
-    );
+    ));
     Ok(())
 }
