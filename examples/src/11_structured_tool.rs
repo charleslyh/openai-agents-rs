@@ -188,7 +188,7 @@ impl ToolMiddleware for Audit {
         match &result {
             Ok(out) => {
                 if let Some(value) = out.value() {
-                    common::fmt::print_tool_result(&tool_name, Some(&call_id), value);
+                    common::fmt::print_tool_respond(&tool_name, Some(&call_id), value);
                 }
             }
             Err(error) => common::fmt::print_note(&format!("tool call failed: {error}")),

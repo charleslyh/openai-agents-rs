@@ -8,9 +8,9 @@
 //! [agent(Assistant)]
 //!     [1][reasoning]
 //!         This is reasoning content
-//!     [1][toolcall][request] get_weather-call_1
+//!     [1][tool][get_weather][call_1] request
 //!         { "city": "Tokyo" }
-//!     [1][toolcall][result] get_weather-call_1
+//!     [1][tool][get_weather][call_1] respond
 //!         "sunny"
 //!     [1][text]
 //!         This is the formal agent message output
@@ -19,9 +19,9 @@
 //! Labels are colored when stdout is a terminal (`NO_COLOR` disables, `FORCE_COLOR` enables),
 //! reasoning content is dimmed, and JSON payloads are pretty-printed with matching indentation.
 //! Consecutive deltas of the same kind share one block. Tool calls are queued until the tool phase
-//! ends, then printed as adjacent `[request]` lines followed by adjacent `[result]` lines, with the
-//! call's `name-id` on its marker line. Long lines wrap at `COLUMNS` (80 by default) with a matching
-//! continuation indent, so terminal
+//! ends, then printed as adjacent `request` markers followed by adjacent `respond` markers, each
+//! written as `[index][tool][name][id] request/respond`. Long lines wrap at `COLUMNS` (80 by
+//! default) with a matching continuation indent, so terminal
 //! wrapping cannot push the text back to column zero; [`Printer::wrap_width`] overrides it.
 //!
 //! [`Printer`] is the stateful form used for streaming; the free functions cover one-shot prints
@@ -51,7 +51,7 @@ struct Palette {
     reasoning: &'static str,
     text: &'static str,
     request: &'static str,
-    result: &'static str,
+    respond: &'static str,
     note: &'static str,
     dim: &'static str,
     reset: &'static str,
@@ -62,7 +62,7 @@ const PLAIN: Palette = Palette {
     reasoning: "",
     text: "",
     request: "",
-    result: "",
+    respond: "",
     note: "",
     dim: "",
     reset: "",
@@ -73,7 +73,7 @@ const ANSI: Palette = Palette {
     reasoning: "\x1b[2m",
     text: "\x1b[1;34m",
     request: "\x1b[1;32m",
-    result: "\x1b[1;33m",
+    respond: "\x1b[1;33m",
     note: "\x1b[1;35m",
     dim: "\x1b[2m",
     reset: "\x1b[0m",
@@ -93,7 +93,7 @@ fn palette() -> Palette {
     }
 }
 
-/// Payload of a tool call or a tool result. Strings that hold JSON are pretty-printed too.
+/// Payload of a tool request or a tool response. Strings that hold JSON are pretty-printed too.
 pub enum Payload<'a> {
     Text(&'a str),
     Json(&'a Value),
@@ -114,13 +114,6 @@ impl<'a> From<&'a String> for Payload<'a> {
 impl<'a> From<&'a Value> for Payload<'a> {
     fn from(value: &'a Value) -> Self {
         Self::Json(value)
-    }
-}
-
-fn entry_label(name: &str, call_id: Option<&str>) -> String {
-    match call_id {
-        Some(id) => format!("{name}-{id}"),
-        None => name.to_string(),
     }
 }
 
@@ -158,13 +151,23 @@ pub enum Section {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ToolKind {
     Request,
-    Result,
+    Respond,
+}
+
+impl ToolKind {
+    fn status(self) -> &'static str {
+        match self {
+            Self::Request => "request",
+            Self::Respond => "respond",
+        }
+    }
 }
 
 #[derive(Clone)]
 struct ToolEntry {
     kind: ToolKind,
-    label: String,
+    name: String,
+    call_id: Option<String>,
     payload: String,
 }
 
@@ -286,22 +289,24 @@ impl<W: Write> Printer<W> {
     ) -> io::Result<()> {
         self.pending_tools.push(ToolEntry {
             kind: ToolKind::Request,
-            label: entry_label(name, call_id),
+            name: name.to_string(),
+            call_id: call_id.map(str::to_string),
             payload: render(arguments.into(), self.pretty),
         });
         Ok(())
     }
 
-    /// Queue a tool-call result. It is written with the other results when the tool phase ends.
-    pub fn tool_result<'a>(
+    /// Queue a tool-call response. It is written with the other responses when the tool phase ends.
+    pub fn tool_respond<'a>(
         &mut self,
         name: &str,
         call_id: Option<&str>,
         output: impl Into<Payload<'a>>,
     ) -> io::Result<()> {
         self.pending_tools.push(ToolEntry {
-            kind: ToolKind::Result,
-            label: entry_label(name, call_id),
+            kind: ToolKind::Respond,
+            name: name.to_string(),
+            call_id: call_id.map(str::to_string),
             payload: render(output.into(), self.pretty),
         });
         Ok(())
@@ -372,7 +377,7 @@ impl<W: Write> Printer<W> {
         if self.pending_tools.is_empty() {
             return Ok(());
         }
-        for kind in [ToolKind::Request, ToolKind::Result] {
+        for kind in [ToolKind::Request, ToolKind::Respond] {
             let group: Vec<ToolEntry> = self
                 .pending_tools
                 .iter()
@@ -382,12 +387,26 @@ impl<W: Write> Printer<W> {
             if group.is_empty() {
                 continue;
             }
-            let (marker, color) = match kind {
-                ToolKind::Request => ("[toolcall][request]", self.palette.request),
-                ToolKind::Result => ("[toolcall][result]", self.palette.result),
+            let color = match kind {
+                ToolKind::Request => self.palette.request,
+                ToolKind::Respond => self.palette.respond,
             };
             for entry in group {
-                self.marker(&format!("[{}]{marker} {}", self.turn, entry.label), color)?;
+                let id = entry
+                    .call_id
+                    .as_deref()
+                    .map(|id| format!("[{id}]"))
+                    .unwrap_or_default();
+                self.marker(
+                    &format!(
+                        "[{}][tool][{}]{} {}",
+                        self.turn,
+                        entry.name,
+                        id,
+                        kind.status()
+                    ),
+                    color,
+                )?;
                 for line in entry.payload.lines() {
                     self.write_line(line, BODY_INDENT)?;
                 }
@@ -490,10 +509,10 @@ pub fn print_tool_request<'a>(
     let _ = printer.finish();
 }
 
-/// Print a tool-call result from a place that has no printer (e.g. a tool function).
-pub fn print_tool_result<'a>(name: &str, call_id: Option<&str>, output: impl Into<Payload<'a>>) {
+/// Print a tool-call response from a place that has no printer (e.g. a tool function).
+pub fn print_tool_respond<'a>(name: &str, call_id: Option<&str>, output: impl Into<Payload<'a>>) {
     let mut printer = Printer::new("");
-    let _ = printer.tool_result(name, call_id, output);
+    let _ = printer.tool_respond(name, call_id, output);
     let _ = printer.finish();
 }
 
@@ -528,7 +547,7 @@ fn write_transcript<W: Write>(
             }
             RunItem::ToolCallOutput(output) => {
                 let (name, call_id) = tool_output_parts(&output.raw_item);
-                printer.tool_result(&name, Some(&call_id), &output.output)?;
+                printer.tool_respond(&name, Some(&call_id), &output.output)?;
             }
             RunItem::Message(message) => {
                 if saw_tool {
@@ -612,7 +631,7 @@ mod tests {
             p.reasoning("thinking").unwrap();
             p.tool_request("weather", Some("call_1"), r#"{"city":"Tokyo"}"#)
                 .unwrap();
-            p.tool_result("weather", Some("call_1"), r#"{"temp":18}"#)
+            p.tool_respond("weather", Some("call_1"), r#"{"temp":18}"#)
                 .unwrap();
             p.text("It is 18C").unwrap();
         });
@@ -624,11 +643,11 @@ mod tests {
                 "[agent(Assistant)]\n",
                 "    [1][reasoning]\n",
                 "        thinking\n",
-                "    [1][toolcall][request] weather-call_1\n",
+                "    [1][tool][weather][call_1] request\n",
                 "        {\n",
                 "          \"city\": \"Tokyo\"\n",
                 "        }\n",
-                "    [1][toolcall][result] weather-call_1\n",
+                "    [1][tool][weather][call_1] respond\n",
                 "        {\n",
                 "          \"temp\": 18\n",
                 "        }\n",
@@ -662,7 +681,7 @@ mod tests {
             output,
             concat!(
                 "[agent(A)]\n",
-                "    [1][toolcall][request] echo\n",
+                "    [1][tool][echo] request\n",
                 "        {\"x\":1}\n",
             )
         );
@@ -678,22 +697,22 @@ mod tests {
             p.delta(Section::Reasoning, " b").unwrap();
             p.tool_request("one", Some("1"), r#"{"x":1}"#).unwrap();
             p.tool_request("two", Some("2"), r#"{"y":2}"#).unwrap();
-            p.tool_result("one", Some("1"), r#"{"ok":true}"#).unwrap();
-            p.tool_result("two", Some("2"), r#"{"ok":true}"#).unwrap();
+            p.tool_respond("one", Some("1"), r#"{"ok":true}"#).unwrap();
+            p.tool_respond("two", Some("2"), r#"{"ok":true}"#).unwrap();
         });
         assert_eq!(output.matches("[1][reasoning]").count(), 1);
-        assert_eq!(output.matches("[1][toolcall][request] ").count(), 2);
-        assert_eq!(output.matches("[1][toolcall][result] ").count(), 2);
+        assert_eq!(output.matches("] request\n").count(), 2);
+        assert_eq!(output.matches("] respond\n").count(), 2);
         assert!(output.contains("[1][reasoning]\n        a b\n"));
-        assert!(output.contains("[1][toolcall][request] one-1\n        {\"x\":1}\n"));
-        assert!(output.contains("[1][toolcall][request] two-2\n        {\"y\":2}\n"));
+        assert!(output.contains("[1][tool][one][1] request\n        {\"x\":1}\n"));
+        assert!(output.contains("[1][tool][two][2] request\n        {\"y\":2}\n"));
         assert!(
-            output.find("[1][toolcall][request] one-1").unwrap()
-                < output.find("[1][toolcall][request] two-2").unwrap()
+            output.find("[1][tool][one][1] request").unwrap()
+                < output.find("[1][tool][two][2] request").unwrap()
         );
         assert!(
-            output.find("[1][toolcall][request] two-2").unwrap()
-                < output.find("[1][toolcall][result] one-1").unwrap()
+            output.find("[1][tool][two][2] request").unwrap()
+                < output.find("[1][tool][one][1] respond").unwrap()
         );
     }
 

@@ -123,7 +123,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut printer = common::fmt::Printer::new("Assistant");
     for ((name, args, why), output) in calls.iter().zip(outputs) {
         printer.tool_request(name, None, args)?;
-        printer.tool_result(name, None, output)?;
+        printer.tool_respond(name, None, output)?;
         printer.note(why)?;
     }
 

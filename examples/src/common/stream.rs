@@ -3,7 +3,7 @@
 //! [`Printer::feed`] takes each [`StreamEvent`] and prints what a person wants to read in the
 //! shared transcript blocks: thinking and answer text as they arrive (a typewriter), with all
 //! consecutive deltas of a kind in one block, and a turn's tool calls queued until the tool phase
-//! ends so request markers stay together and result markers stay together. An example keeps only
+//! ends so request markers stay together and respond markers stay together. An example keeps only
 //! what is its own, such as cancelling after a number of deltas.
 
 use std::collections::HashMap;
@@ -124,7 +124,8 @@ impl<W: Write> Printer<W> {
                         .get(call_id)
                         .cloned()
                         .unwrap_or_else(|| "tool".to_string());
-                    self.out.tool_result(&name, Some(call_id), &output.output)?;
+                    self.out
+                        .tool_respond(&name, Some(call_id), &output.output)?;
                 }
             }
             RunItemStreamName::MessageOutputCreated => {
@@ -224,7 +225,7 @@ mod tests {
     }
 
     #[test]
-    fn parallel_tool_calls_group_requests_then_results() {
+    fn parallel_tool_calls_group_requests_then_responds() {
         let mut printer = Printer::with_writer(Vec::new(), true);
         printer.out.without_color();
         printer
@@ -245,13 +246,13 @@ mod tests {
         let output = String::from_utf8(printer.out.into_inner()).unwrap();
         assert!(output.contains("[agent(A)]\n"));
         assert_eq!(output.matches("[1][reasoning]").count(), 1);
-        assert_eq!(output.matches("[1][toolcall][request] ").count(), 2);
-        assert_eq!(output.matches("[1][toolcall][result] ").count(), 2);
-        assert!(output.contains("[1][toolcall][request] one-1\n"));
-        assert!(output.contains("[1][toolcall][request] two-2\n"));
+        assert_eq!(output.matches("] request\n").count(), 2);
+        assert_eq!(output.matches("] respond\n").count(), 2);
+        assert!(output.contains("[1][tool][one][1] request\n"));
+        assert!(output.contains("[1][tool][two][2] request\n"));
         assert!(
-            output.find("[1][toolcall][request] two-2").unwrap()
-                < output.find("[1][toolcall][result] one-1").unwrap()
+            output.find("[1][tool][two][2] request").unwrap()
+                < output.find("[1][tool][one][1] respond").unwrap()
         );
     }
 }
