@@ -55,7 +55,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let input = "Build the quarterly report.";
     match Runner::run(&agent, input, RunOptions::default()).await {
-        Ok(result) => common::print::transcript("Ops", input, &result),
+        Ok(result) => common::print::transcript(input, &result),
         // Only reachable with `RaiseException`; match the variant to handle it separately.
         Err(AgentsError::ToolTimeout(e)) => {
             common::print::note(&format!("run aborted by tool timeout: {e}"))

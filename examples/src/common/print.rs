@@ -535,12 +535,25 @@ pub fn tool_respond<'a>(name: &str, call_id: Option<&str>, output: impl Into<Pay
 }
 
 /// Print a completed run: user input, agent header and every transcript item in order.
-pub fn transcript(agent: &str, input: &str, result: &RunResult) {
-    let mut printer = Printer::new(agent);
+///
+/// The agent name comes from the run itself: the first non-empty item's `agent_name`, falling
+/// back to `last_agent_name`. `input` stays explicit because [`RunResult::input`] is an
+/// `InputLike` that may hold pre-built items instead of one text.
+pub fn transcript(input: &str, result: &RunResult) {
+    let mut printer = Printer::new(transcript_agent(result));
     let printed = write_transcript(&mut printer, input, result);
     if let Err(error) = printed {
         note(&format!("could not format the transcript: {error}"));
     }
+}
+
+fn transcript_agent(result: &RunResult) -> &str {
+    result
+        .new_items
+        .iter()
+        .map(|item| item.agent_name())
+        .find(|name| !name.is_empty())
+        .unwrap_or(result.last_agent_name.as_str())
 }
 
 fn write_transcript<W: Write>(

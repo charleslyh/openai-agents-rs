@@ -32,6 +32,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // inside the tool function itself.
     let input = "What's the weather in Tokyo?";
     let result = Runner::run(&agent, input, RunOptions::default()).await?;
-    common::print::transcript("Hello world", input, &result);
+    common::print::transcript(input, &result);
     Ok(())
 }
