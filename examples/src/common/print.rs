@@ -23,7 +23,9 @@
 //! written as `[index][tool][name][id] request/respond`. A response usually carries only the
 //! `call_id`, so the printer remembers `call_id -> name` from the requests and resolves it.
 //! A single-line note shares its header but starts its text at the 8-space body column
-//! (`[note]  text`); multi-line notes keep the indented block.
+//! (`[note]  text`); multi-line notes keep the indented block. Stored-history notes tag the label
+//! and each role with colored `[tag]` prefixes, so a snapshot line never reads like a bare
+//! `user:` / `assistant:` message.
 //! Long lines wrap at `COLUMNS` (120 by
 //! default) with a matching continuation indent, so terminal wrapping cannot push the text back
 //! to column zero; [`Printer::wrap_width`] overrides it.
@@ -236,6 +238,11 @@ impl<W: Write> Printer<W> {
         self.palette = PLAIN;
     }
 
+    /// Enable ANSI colors regardless of the terminal (mainly for tests).
+    pub fn with_color(&mut self) {
+        self.palette = ANSI;
+    }
+
     /// Return the underlying writer (useful for inspecting output in tests).
     pub fn into_inner(self) -> W {
         self.out
@@ -359,6 +366,55 @@ impl<W: Write> Printer<W> {
         }
         self.role("note", self.palette.note)?;
         self.body(text)
+    }
+
+    /// Print a note whose lines each begin with a colored `[tag]`.
+    ///
+    /// The label line uses `label` (note color), while the detail lines carry their own tags
+    /// (role color). Tags make a stored-history snapshot read as printer metadata instead of
+    /// bare `user:` / `assistant:` text. ANSI escapes are written outside [`write_wrapped`], so
+    /// they never count as visible columns or get split across a wrapped line.
+    pub fn tagged_note(
+        &mut self,
+        label: &str,
+        summary: &str,
+        items: &[(&str, &str)],
+    ) -> io::Result<()> {
+        self.close_section()?;
+        let palette = self.palette;
+        if items.is_empty() {
+            write!(self.out, "{}[note]{}  ", palette.note, palette.reset)?;
+            self.indent = BODY_INDENT;
+            self.column = BODY_INDENT.len();
+            self.tag(label, palette.note)?;
+            self.write_wrapped(summary)?;
+            writeln!(self.out)?;
+            self.column = 0;
+            return self.out.flush();
+        }
+        self.role("note", palette.note)?;
+        self.tagged_line(label, palette.note, summary)?;
+        for (tag, text) in items {
+            self.tagged_line(tag, palette.role, text)?;
+        }
+        self.column = 0;
+        self.out.flush()
+    }
+
+    /// Write a colored `[tag] ` prefix and account for its visible width.
+    fn tag(&mut self, tag: &str, color: &str) -> io::Result<()> {
+        write!(self.out, "{color}[{tag}]{} ", self.palette.reset)?;
+        self.column += tag.chars().count() + 3;
+        Ok(())
+    }
+
+    fn tagged_line(&mut self, tag: &str, color: &str, text: &str) -> io::Result<()> {
+        self.out.write_all(BODY_INDENT.as_bytes())?;
+        self.indent = BODY_INDENT;
+        self.column = BODY_INDENT.len();
+        self.tag(tag, color)?;
+        self.write_wrapped(text)?;
+        writeln!(self.out)
     }
 
     /// Open a streaming block for deltas. Calling it again with the same section is a no-op.
@@ -569,24 +625,31 @@ pub fn tool_respond<'a>(name: &str, call_id: Option<&str>, output: impl Into<Pay
     let _ = printer.finish();
 }
 
-/// Print everything a session currently holds as a compact note block.
+/// Print everything a session currently holds as a compact, tagged note block.
 ///
 /// Unlike [`transcript`], this reads stored history (possibly across many runs) rather than the
-/// new items of one run, and shows a flat `role: text` snapshot instead of turn-indexed blocks.
+/// new items of one run. The label and every stored role are printed as colored `[tag]` prefixes,
+/// so a snapshot line cannot be mistaken for a bare `user:` / `assistant:` message.
 pub async fn history(
     session: &Arc<dyn Session>,
     label: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let items = session.get_items(None).await?;
-    let mut lines = vec![format!("{label}: {} stored items", items.len())];
+    let mut roles: Vec<(String, String)> = Vec::new();
     for item in &items {
         let (role, text) = stored_item_text(item);
-        // Reasoning items carry no text; a bare "reasoning:" line only adds noise.
+        // Reasoning items carry no text; a bare "reasoning" tag only adds noise.
         if !text.is_empty() {
-            lines.push(format!("{role}: {text}"));
+            roles.push((role, text));
         }
     }
-    note(&lines.join("\n"));
+    let tagged: Vec<(&str, &str)> = roles
+        .iter()
+        .map(|(role, text)| (role.as_str(), text.as_str()))
+        .collect();
+    let summary = format!("{} stored items", items.len());
+    let mut printer = Printer::new("");
+    printer.tagged_note(label, &summary, &tagged)?;
     Ok(())
 }
 
@@ -907,5 +970,44 @@ mod tests {
         assert!(output.contains("[note]  session\n"));
         assert!(output.contains("[note]\n        backend: file\n        reopen\n"));
         assert!(output.contains("[note]  0123456789a\n        bcdefghij\n"));
+    }
+
+    #[test]
+    fn tagged_notes_mark_the_label_and_roles_instead_of_plain_colon_lines() {
+        let output = printed("", |p| {
+            p.tagged_note(
+                "stored",
+                "2 stored items",
+                &[("user", "My name is Mina."), ("assistant", "Hello Mina.")],
+            )
+            .unwrap();
+            p.tagged_note("restored", "0 stored items", &[]).unwrap();
+        });
+        assert!(output.contains("[note]\n        [stored] 2 stored items\n"));
+        assert!(output.contains("        [user] My name is Mina.\n"));
+        assert!(output.contains("        [assistant] Hello Mina.\n"));
+        assert!(output.contains("[note]  [restored] 0 stored items\n"));
+        assert!(!output.contains("stored:"));
+        assert!(!output.contains("user:"));
+    }
+
+    #[test]
+    fn tagged_note_colors_the_label_and_role_tags() {
+        let mut printer = Printer::to(Vec::new(), "");
+        printer.with_color();
+        printer.wrap_width(80);
+        printer
+            .tagged_note("stored", "2 stored items", &[("user", "My name is Mina.")])
+            .unwrap();
+        let output = String::from_utf8(printer.into_inner()).unwrap();
+        assert!(output.contains(&format!("{}[note]{}", ANSI.note, ANSI.reset)));
+        assert!(output.contains(&format!(
+            "{}[stored]{} 2 stored items",
+            ANSI.note, ANSI.reset
+        )));
+        assert!(output.contains(&format!(
+            "{}[user]{} My name is Mina.",
+            ANSI.role, ANSI.reset
+        )));
     }
 }
