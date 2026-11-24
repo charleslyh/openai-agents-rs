@@ -20,8 +20,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
 
-use opai_agents_core::error::UserError;
-use opai_agents_core::{AgentsError, FunctionTool};
+use opai_agents_core::{AgentsError, FunctionTool, DEFAULT_TOOL_ERROR_MESSAGE};
 
 /// The largest file `file_read` returns.
 pub const MAX_FILE_BYTES: u64 = 1024 * 1024;
@@ -47,11 +46,12 @@ pub fn file_read(dir: impl Into<PathBuf>) -> Result<FunctionTool, AgentsError> {
             let root = root.clone();
             async move {
                 let path = resolve(&root, &args.path)?;
-                let (text, bytes) = read_text(&path, MAX_FILE_BYTES)?;
+                let (text, bytes) = read_text(&path, &args.path, MAX_FILE_BYTES)?;
                 Ok(json!({"path": args.path, "text": text, "bytes": bytes}))
             }
         },
-    ))
+    )
+    .with_failure_error_function(readable_error))
 }
 
 /// A tool that lists one directory inside `dir`.
@@ -88,7 +88,18 @@ pub fn file_list(dir: impl Into<PathBuf>) -> Result<FunctionTool, AgentsError> {
                 Ok(json!({"path": args.path, "entries": entries}))
             }
         },
-    ))
+    )
+    .with_failure_error_function(readable_error))
+}
+
+/// Failures of these tools are written for the model and name only paths the model supplied, never
+/// the host directory, so they are passed on instead of the generic "An error occurred" text.
+/// Any other error (e.g. malformed arguments) keeps the generic message.
+fn readable_error(_ctx: &opai_agents_core::RunContextWrapper, error: &AgentsError) -> String {
+    match error {
+        AgentsError::Tool { message, .. } => message.clone(),
+        _ => DEFAULT_TOOL_ERROR_MESSAGE.to_string(),
+    }
 }
 
 /// Canonicalise the directory once: a symlinked root resolved now is a root compared the same way
@@ -133,23 +144,22 @@ pub fn resolve(root: &Path, requested: &str) -> Result<PathBuf, AgentsError> {
 }
 
 /// Read `path` as text, refusing a file bigger than `max_bytes`.
-fn read_text(path: &Path, max_bytes: u64) -> Result<(String, u64), AgentsError> {
+fn read_text(path: &Path, shown: &str, max_bytes: u64) -> Result<(String, u64), AgentsError> {
     let bytes = std::fs::metadata(path)
-        .map_err(|e| tool_err(format!("cannot read {}: {e}", path.display())))?
+        .map_err(|e| tool_err(format!("cannot read {shown}: {e}")))?
         .len();
     if bytes > max_bytes {
         return Err(tool_err(format!(
-            "{} is {bytes} bytes, and the largest file this tool reads is {max_bytes}",
-            path.display()
+            "{shown} is {bytes} bytes, and the largest file this tool reads is {max_bytes}"
         )));
     }
     let text = std::fs::read_to_string(path)
-        .map_err(|_| tool_err(format!("{} is not UTF-8 text", path.display())))?;
+        .map_err(|_| tool_err(format!("{shown} is not UTF-8 text")))?;
     Ok((text, bytes))
 }
 
 fn tool_err(message: impl Into<String>) -> AgentsError {
-    AgentsError::from(UserError::new(format!("files: {}", message.into())))
+    AgentsError::tool(format!("files: {}", message.into()))
 }
 
 #[cfg(test)]
@@ -221,10 +231,25 @@ mod tests {
         std::fs::write(dir.join("big.txt"), "x".repeat(64)).expect("write");
         let path = resolve(&root_of(&dir).expect("root"), "big.txt").expect("resolve");
         assert!(
-            read_text(&path, 8).is_err(),
+            read_text(&path, "big.txt", 8).is_err(),
             "64 bytes over an 8 byte limit"
         );
-        assert_eq!(read_text(&path, 64).expect("read").1, 64);
+        assert_eq!(read_text(&path, "big.txt", 64).expect("read").1, 64);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    /// The model gets the reason, and never the host directory.
+    #[test]
+    fn failures_are_readable_and_hide_the_host_path() {
+        let dir = sandbox();
+        let root = root_of(&dir).expect("root");
+        let ctx = opai_agents_core::RunContextWrapper::default();
+        let missing = resolve(&root, "nope.txt").expect_err("missing");
+        let text = readable_error(&ctx, &missing);
+        assert!(text.contains("nope.txt does not exist"), "{text}");
+        assert!(!text.contains(&root.display().to_string()), "{text}");
+        let other = AgentsError::from(opai_agents_core::error::UserError::new("secret detail"));
+        assert_eq!(readable_error(&ctx, &other), DEFAULT_TOOL_ERROR_MESSAGE);
         std::fs::remove_dir_all(&dir).ok();
     }
 }
