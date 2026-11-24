@@ -33,23 +33,25 @@ fn slow_report(behavior: ToolTimeoutBehavior) -> FunctionTool {
             Ok(json!("report ready"))
         },
     )
-    // A tool that hangs would hang the whole run. The timeout (in seconds) cuts it off; what
-    // happens next is the behavior.
+    // A hanging tool would hang the whole run; the timeout (in seconds) cuts it off.
     .with_timeout(1.0)
+    // The behavior decides what happens next (see the module docs).
     .with_timeout_behavior(behavior)
+}
+
+/// `TOOL_TIMEOUT_RAISE=1` opts into `RaiseException`; unset or any other value keeps the
+/// default `ErrorAsResult`.
+fn timeout_behavior(raise: Option<&str>) -> ToolTimeoutBehavior {
+    if raise.is_some_and(|v| v == "1") {
+        ToolTimeoutBehavior::RaiseException
+    } else {
+        ToolTimeoutBehavior::ErrorAsResult
+    }
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Two ways to react to a timeout:
-    // - `ErrorAsResult` (default): the model gets an error message as the tool result and can
-    //   tell the user or try something else. The run continues.
-    // - `RaiseException`: the run stops and `Runner::run` returns `AgentsError::ToolTimeout`.
-    let behavior = if std::env::var("TOOL_TIMEOUT_RAISE").is_ok_and(|v| v == "1") {
-        ToolTimeoutBehavior::RaiseException
-    } else {
-        ToolTimeoutBehavior::ErrorAsResult
-    };
+    let behavior = timeout_behavior(std::env::var("TOOL_TIMEOUT_RAISE").ok().as_deref());
     let agent = Agent::new("Ops")
         .instructions("Use slow_report to build reports. If it times out, say so.")
         .model(common::model()?)
@@ -66,4 +68,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Err(e) => return Err(e.into()),
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_raise_1_aborts_the_run() {
+        assert_eq!(timeout_behavior(None), ToolTimeoutBehavior::ErrorAsResult);
+        for value in ["", "0", "true", "1 "] {
+            assert_eq!(
+                timeout_behavior(Some(value)),
+                ToolTimeoutBehavior::ErrorAsResult,
+                "{value:?}"
+            );
+        }
+        assert_eq!(
+            timeout_behavior(Some("1")),
+            ToolTimeoutBehavior::RaiseException
+        );
+    }
 }

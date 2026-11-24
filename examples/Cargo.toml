@@ -72,6 +72,8 @@ path = "src/08_parallel_tools.rs"
 [[example]]
 name = "tool_timeout"
 path = "src/09_tool_timeout.rs"
+# Its timeout-policy characterization tests run with the default `cargo test`.
+test = true
 
 [[example]]
 name = "tool_recovery"
