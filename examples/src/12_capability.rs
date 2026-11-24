@@ -3,9 +3,10 @@
 //! A `Capability` packages tools and instructions under one name. Mount the same capability on
 //! several agents and each of them gets the whole bundle, without wiring it up again.
 //!
-//! Two agents with different jobs both mount `math`. The model is scripted, so each run is
-//! repeatable and needs no key: each agent is asked a different question and answers it with a
-//! tool that came from the capability.
+//! Two agents with different jobs both mount `math`. Each is asked a different question, and each
+//! lists the tools it received from the capability before it answers.
+//!
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example capability
@@ -15,9 +16,6 @@ mod common;
 
 use common::print;
 
-use std::sync::Arc;
-
-use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{function_tool, Agent, Capability, CapabilityParts, RunOptions, Runner};
 
 /// Add two numbers.
@@ -47,14 +45,6 @@ impl Capability for MathCapability {
     }
 }
 
-/// A model that calls `tool` once, then gives `answer`.
-fn scripted(tool: &str, arguments: &str, answer: &str) -> Arc<ScriptedModel> {
-    Arc::new(ScriptedModel::new([
-        ModelStep::from(ItemHelpers::function_tool_call(tool, arguments, "c1")),
-        ModelStep::from(ItemHelpers::text_message(answer)),
-    ]))
-}
-
 async fn ask(agent: &Agent, input: &str) -> Result<(), Box<dyn std::error::Error>> {
     let tools: Vec<&str> = agent.local_tools().map(|t| t.name.as_str()).collect();
     print::note(&format!("{} has tools {tools:?}", agent.name));
@@ -66,14 +56,16 @@ async fn ask(agent: &Agent, input: &str) -> Result<(), Box<dyn std::error::Error
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let model = common::model()?;
+
     let tutor = Agent::new("Tutor")
         .instructions("You are a maths tutor.")
-        .model(scripted("multiply", r#"{"a":6,"b":7}"#, "6 times 7 is 42."))
+        .model(model.clone())
         .capability(MathCapability);
 
     let cashier = Agent::new("Cashier")
         .instructions("You are a cashier.")
-        .model(scripted("add", r#"{"a":19,"b":23}"#, "The total is 42."))
+        .model(model)
         .capability(MathCapability);
 
     ask(&tutor, "What is 6 times 7?").await?;

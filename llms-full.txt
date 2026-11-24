@@ -150,7 +150,7 @@ published version.
 
 ## Examples
 
-Numbered by topic. Most examples call a live OpenAI-compatible API. These run offline on a scripted model and need no key: `run_state_store`, `model_middleware`, `capability`, `tool_middleware`, `tool_policy`, `builtin_tools`, `providers`, `model_retry`, `handoff_advanced`, `tool_use_behavior`, `dynamic_instructions`, `extensions`, `strict_schema`; `session_resume` and `multi_session` fall back to the offline model.
+Numbered by topic. Most examples call a live OpenAI-compatible API. These run offline on a scripted model and need no key: `run_state_store`, `model_middleware`, `builtin_tools`, `providers`, `model_retry`, `handoff_advanced`, `tool_use_behavior`, `dynamic_instructions`, `extensions`, `strict_schema`; `session_resume` and `multi_session` fall back to the offline model.
 
 Required env: `OPENAI_API_KEY`, `OPENAI_MODEL`.  
 Optional: `OPENAI_BASE_URL`, `OPENAI_API` (`chat_completions` | `responses`).
@@ -184,7 +184,7 @@ Ordered like the web demo's capability checklist, one knowledge point per exampl
 | 09 | `tool_timeout` | Tools | Tool timeout (the timeout becomes a tool result) |
 | 10 | `tool_recovery` | Tools | Model retries after a tool failure |
 | 11 | `structured_tool` | Tools | `#[derive(ToolMeta)]` + `TypedTool`: a stateful tool type with typed arguments and a typed result (Rust-only) |
-| 12 | `capability` | Tools | `Capability`: one bundle of tools and instructions mounted on several agents (offline, Rust-only) |
+| 12 | `capability` | Tools | `Capability`: one bundle of tools and instructions mounted on several agents (Rust-only) |
 | 13 | `deferred_capability` | Tools | `CapabilityParts::deferred`: tools stay out of the prompt until the model loads them (Rust-only) |
 | 14 | `mcp` | Tools | Local stdio MCP server with a `ToolFilter` |
 | 15 | `builtin_tools` | Tools | `opai_agents::tools`: calculator, clock, `file_read`, `web_fetch` and their built-in limits (Rust-only) |
@@ -222,8 +222,8 @@ Ordered like the web demo's capability checklist, one knowledge point per exampl
 | 47 | `providers` | Run control | `ProviderRegistry`: route model names to several providers (Rust-only) |
 | 49 | `long_term_memory` | Conversation and memory | `OffloadToolOutputs` with the `read_offloaded` tool, and `FactMemorySession` + `FactRecall` (offline, Rust-only) |
 | 48 | `context_reducers` | Conversation and memory | `ContextReducer`: rewrite, drop and summarize strategies, `ChainReducer`, your own `ExchangeSelector` (offline, Rust-only) |
-| 50 | `tool_middleware` | Tools | `ToolMiddleware`: wrap, rewrite or short-circuit a tool call (offline, Rust-only) |
-| 51 | `tool_policy` | Tools | `#[derive(ToolMeta)]` annotations: argument constraints, per-call approval, custom failure text (offline, Rust-only) |
+| 50 | `tool_middleware` | Tools | `ToolMiddleware`: wrap, rewrite or short-circuit a tool call (Rust-only) |
+| 51 | `tool_policy` | Tools | `#[derive(ToolMeta)]` annotations: argument constraints, per-call approval, custom failure text (Rust-only) |
 
 The rest need `OPENAI_API_KEY` and `OPENAI_MODEL` in the environment; `OPENAI_BASE_URL` and
 `OPENAI_API` (`chat_completions` | `responses`) are optional.

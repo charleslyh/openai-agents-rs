@@ -8,9 +8,10 @@
 //! - `on_failure` says what the model reads when a call fails, instead of the SDK's generic
 //!   "An error occurred while running the tool" text.
 //!
-//! A scripted model sends three calls: a small refund runs, a large one is declined by the
-//! in-process resolver, and an unparsable one comes back as the tool's own failure text. No API
-//! key is needed.
+//! The agent is asked for three refunds: a small one runs, a large one is declined by the
+//! in-process resolver, and one for an unknown order fails with the tool's own failure text.
+//!
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example tool_policy
@@ -20,9 +21,6 @@ mod common;
 
 use common::print;
 
-use std::sync::Arc;
-
-use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{
     async_trait, Agent, AgentsError, FunctionTool, RunOptions, Runner, ToolContext, ToolMeta,
     ToolResolution, TypedTool,
@@ -61,6 +59,9 @@ impl TypedTool for RefundTool {
     type Output = Value;
 
     async fn run(&self, args: RefundArgs, _ctx: &ToolContext) -> Result<Value, AgentsError> {
+        if !["A-1001", "A-1002"].contains(&args.order_id.as_str()) {
+            return Err(AgentsError::tool(format!("no order {}", args.order_id)));
+        }
         Ok(json!({
             "order": args.order_id,
             "refunded_cents": args.amount_cents
@@ -70,25 +71,13 @@ impl TypedTool for RefundTool {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let call = |arguments: &str, call_id: &str| {
-        ModelStep::from(ItemHelpers::function_tool_call(
-            "refund_order",
-            arguments,
-            call_id,
-        ))
-    };
-    let model = Arc::new(ScriptedModel::new([
-        call(r#"{"order_id":"A-1001","amount_cents":500}"#, "c1"),
-        call(r#"{"order_id":"A-1002","amount_cents":50000}"#, "c2"),
-        call(r#"{"order_id":"A-1003","amount_cents":"lots"}"#, "c3"),
-        ModelStep::from(ItemHelpers::text_message("All three calls were answered.")),
-    ]));
-
     let agent = Agent::new("Support")
-        .model(model)
+        .instructions("Call refund_order once for every refund requested, then summarize.")
+        .model(common::model()?)
         .tools(vec![FunctionTool::from_typed(RefundTool)]);
 
-    let input = "Process three refunds: A-1001 for 500 cents, A-1002 for 50000 cents, and A-1003 for an unreadable amount.";
+    let input = "Refund order A-1001 for 500 cents, order A-1002 for 50000 cents, \
+                 and order A-9999 for 700 cents.";
     print::user(input);
 
     // Stand in for the human decision: the large refund pauses, and is declined here.

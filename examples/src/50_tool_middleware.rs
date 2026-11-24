@@ -4,9 +4,10 @@
 //! to run the body via `next`, and may answer without calling it at all. `RunHooks` can only
 //! observe; middleware can change what runs.
 //!
-//! A scripted model calls `get_weather` twice with the same arguments. The first call reaches
-//! the tool; the second is served from the middleware's cache, so the tool runs once. No API
-//! key is needed.
+//! Here the middleware caches `get_weather`: the first call for a city reaches the tool, a repeat
+//! with the same arguments is answered from the cache (`"cached": true`) without running it.
+//!
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example tool_middleware
@@ -17,10 +18,9 @@ mod common;
 use common::print;
 
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 
 use async_trait::async_trait;
-use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{
     function_tool, Agent, AgentsError, NextTool, RunOptions, Runner, ToolContext, ToolMiddleware,
     ToolOutput,
@@ -56,22 +56,14 @@ async fn get_weather(city: String) -> String {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let model = Arc::new(ScriptedModel::new([
-        ModelStep::from(ItemHelpers::function_tool_call(
-            "get_weather",
-            r#"{"city":"Paris"}"#,
-            "c1",
-        )),
-        ModelStep::from(ItemHelpers::function_tool_call(
-            "get_weather",
-            r#"{"city":"Paris"}"#,
-            "c2",
-        )),
-        ModelStep::from(ItemHelpers::text_message("Both calls are answered.")),
-    ]));
-
     let tool = get_weather().with_middleware(Cache(Mutex::new(HashMap::new())));
-    let agent = Agent::new("Assistant").model(model).tools(vec![tool]);
+    let agent = Agent::new("Assistant")
+        .instructions(
+            "Call get_weather for Paris and wait for the result. Then call get_weather for \
+             Paris once more to double-check, and report both results.",
+        )
+        .model(common::model()?)
+        .tools(vec![tool]);
 
     let input = "What is the weather in Paris?";
     print::user(input);
