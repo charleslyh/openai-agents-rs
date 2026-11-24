@@ -1,43 +1,22 @@
 //! A session that survives being closed (Rust-only)
 //!
-//! A `Session` is where history lives. The agent keeps nothing: every run loads the stored
-//! history into the model input and appends its own items when it ends. So a session can be
-//! stopped and picked up again by building a *new* session handle on the same storage, and a *new*
-//! agent, which is also what a restart of your service looks like.
+//! History lives in the `Session`, not the agent: drop the handle, build a new one on the same
+//! storage, and a new agent picks up where the last run left off -- the same as a service restart.
 //!
-//! The example walks through the whole life of one session:
-//!
-//! 1. **Create** a session on a backend and an agent that uses it.
-//! 2. **Talk**: one run that gives the agent a name to remember.
-//! 3. **Terminate**: drop the session handle and the agent. Only the storage is left.
-//! 4. **Reopen**: a new handle on the same storage. The stored history is printed, then a question
-//!    that only that history can answer; a real model replies with the name.
-//!
-//! The backend is the one function `open` below, picked with `SESSION_BACKEND`:
-//!
-//! * `file` (default): a JSONL file per session in `SESSION_DIR` (default
-//!   `/tmp/agents-sessions`). `FileSession`.
-//! * `sqlite`: rows in a SQLite database at `DB_PATH` (default `/tmp/agents-sessions.db`).
-//!   `SqliteSession`.
-//! * `memory`: `InMemorySession`, which lives and dies with the process. Reopening gives an empty
-//!   history, and the example shows exactly that, as the contrast with the other two.
-//!
-//! `RedisSession` and `PostgresSession` (facade features `redis` and `postgres`) implement the same
-//! trait, so they replace `open` and nothing else. They need a server, so this example does not
-//! run them.
-//!
-//! `open` takes a `clear` flag: the first call passes `true` to wipe the stored session, so every
-//! invocation shows the same four steps regardless of what an earlier run left in `/tmp`; the
-//! reopening call passes `false` to keep that history.
+//! This example tells the agent a name, drops the handle, then reopens the storage and asks a
+//! question only that history can answer. `open(backend, clear)` picks the backend with
+//! `SESSION_BACKEND` (`file` default, `sqlite`, `memory`) and clears history only on the first
+//! call; `memory` reopens empty, showing the contrast. Other `Session` implementations only
+//! replace `open`.
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example session_resume
-//! SESSION_BACKEND=sqlite cargo run -p opai-agents-examples --example session_resume
-//! SESSION_BACKEND=memory cargo run -p opai-agents-examples --example session_resume
 //! ```
 //!
-//! Without `OPENAI_API_KEY` the offline model answers with a fixed message: the history is still
-//! stored and printed on reopen, but the reply cannot show memory. Use a real key to see it.
+//! Set `SESSION_BACKEND=sqlite` or `memory` to switch backends.
+//!
+//! Without `OPENAI_API_KEY` the offline model cannot show memory, but history is still stored and
+//! printed on reopen.
 
 mod common;
 
