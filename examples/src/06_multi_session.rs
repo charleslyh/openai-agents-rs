@@ -6,9 +6,10 @@
 //! the id keeps their histories apart. (`RedisSession` and `PostgresSession` work the same way:
 //! one server, many ids.)
 //!
-//! Three users share one file: `session_for(path, user)` opens one handle per id, interleaved runs
-//! leave each history with only its own messages, clearing one id leaves the others untouched, and
-//! reopening the survivors continues from their own history.
+//! Three users share one file, recreated at the start of every run. `session_for(path, user)`
+//! opens one handle per id; interleaved runs leave each history with only its own messages,
+//! clearing one id leaves the others untouched, and reopening the survivors continues from their
+//! own history.
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example multi_session
@@ -53,14 +54,6 @@ const CLEARED_USER: &str = "bob";
 /// What a request handler does per user: open that user's session in the shared database.
 fn session_for(path: &Path, user: &str) -> Result<Arc<dyn Session>, Box<dyn std::error::Error>> {
     Ok(SqliteSession::open(user, path)?.shared())
-}
-
-/// Start from empty histories so an earlier invocation cannot leak into this one.
-async fn clear_sessions(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    for user in USERS {
-        session_for(path, user.name)?.clear_session().await?;
-    }
-    Ok(())
 }
 
 /// Steps 1-2: tell each user its colour, then ask each one again in a second pass.
@@ -122,10 +115,9 @@ async fn reopen_survivors(path: &Path) -> Result<(), Box<dyn std::error::Error>>
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let path = paths::example_path("agents-multi-session.db")?;
+    let path = paths::fresh_example_file("agents-multi-session.db")?;
     print::note("one database shared by three sessions");
 
-    clear_sessions(&path).await?;
     run_interleaved(&path).await?;
     show_histories(&path).await?;
     clear_one_session(&path).await?;
