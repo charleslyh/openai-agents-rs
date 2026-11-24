@@ -24,7 +24,8 @@ use opai_agents::{Agent, AgentsError, FunctionTool, RunOptions, Runner, ToolTime
 use serde_json::json;
 
 fn slow_report(behavior: ToolTimeoutBehavior) -> FunctionTool {
-    // `()` as the argument type: no parameters, and the generated schema says so.
+    // `()` means no parameters: the SDK advertises an empty object schema and ignores the
+    // `{}` (or empty string) a model sends for a parameterless call.
     FunctionTool::typed(
         "slow_report",
         "Build the quarterly report (takes a long time)",
