@@ -26,9 +26,9 @@
 //! trait, so they replace `open` and nothing else. They need a server, so this example does not
 //! run them.
 //!
-//! `open` takes a `Start` argument: the first call uses `Start::Fresh` to clear the stored session,
-//! so every invocation shows the same four steps regardless of what an earlier run left in `/tmp`;
-//! the reopening call uses `Start::Resume` to keep that history.
+//! `open` takes a `clear` flag: the first call passes `true` to wipe the stored session, so every
+//! invocation shows the same four steps regardless of what an earlier run left in `/tmp`; the
+//! reopening call passes `false` to keep that history.
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example session_resume
@@ -49,19 +49,13 @@ use opai_agents::{FileSession, InMemorySession, Session, SqliteSession};
 
 const SESSION_ID: &str = "demo";
 
-/// Whether opening the storage wipes the history or resumes what is already there.
-enum Start {
-    Fresh,
-    Resume,
-}
-
 /// Create the session handle and describe where it lives.
 ///
-/// The only backend-specific code in this example, plus the one place that clears storage: a fresh
-/// start keeps file/sqlite backends from replaying whatever a previous invocation left behind.
+/// The only backend-specific code in this example, plus the one place that clears storage:
+/// `clear` keeps file/sqlite backends from replaying whatever a previous invocation left behind.
 async fn open(
     backend: &str,
-    start: Start,
+    clear: bool,
 ) -> Result<(Arc<dyn Session>, String), Box<dyn std::error::Error>> {
     let (session, description): (Arc<dyn Session>, String) = match backend {
         "file" => {
@@ -87,7 +81,7 @@ async fn open(
             )
         }
     };
-    if let Start::Fresh = start {
+    if clear {
         session.clear_session().await?;
     }
     Ok((session, description))
@@ -108,7 +102,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// Returning drops the handle and the agent; only the storage survives, which is what the next
 /// function reopens.
 async fn remember_name(backend: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let (session, description) = open(backend, Start::Fresh).await?;
+    // Fresh start: clear whatever a previous invocation stored.
+    let (session, description) = open(backend, true).await?;
     print::note(&format!("{description}\nsession"));
     common::chat::ask(&session, "My name is Mina. Remember that.").await?;
     print::history(&session, "stored").await?;
@@ -117,7 +112,8 @@ async fn remember_name(backend: &str) -> Result<(), Box<dyn std::error::Error>> 
 
 /// Steps 3-4: terminate and reopen, then ask a question only the stored history can answer.
 async fn recall_name(backend: &str) -> Result<(), Box<dyn std::error::Error>> {
-    let (session, description) = open(backend, Start::Resume).await?;
+    // Reopen: keep the stored history.
+    let (session, description) = open(backend, false).await?;
     print::note(&format!(
         "terminate: session handle and agent dropped\nreopen\n{description}"
     ));
