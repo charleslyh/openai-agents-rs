@@ -237,6 +237,10 @@ path = "src/48_context_reducers.rs"
 name = "long_term_memory"
 path = "src/49_long_term_memory.rs"
 
+[[example]]
+name = "tool_middleware"
+path = "src/50_tool_middleware.rs"
+
 # The sources are user-facing code, so they live at the repository root rather than inside
 # `crates/facade`. They depend on the facade the way a user's project would.
 #
