@@ -21,7 +21,13 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use opai_agents::prelude::*;
-use opai_agents::{ModelError, ModelRequest, ModelResponse, NamedCapability};
+use opai_agents::{function_tool, ModelError, ModelRequest, ModelResponse, NamedCapability};
+
+/// Run one SQL statement and return its rows.
+#[function_tool]
+async fn query(sql: String) -> String {
+    format!("-- {sql}\nid | name\n1 | Ada")
+}
 
 /// A bundle that is only worth its context when the model actually needs SQL.
 // `deferred(..)` keeps the bundle's tools and instructions out of the prompt. The model sees one
@@ -29,11 +35,7 @@ use opai_agents::{ModelError, ModelRequest, ModelResponse, NamedCapability};
 // This saves tokens when an agent has many capabilities and most runs use few of them.
 fn database() -> NamedCapability {
     CapabilityParts::new()
-        .tool(FunctionTool::constant(
-            "query",
-            "Run one SQL statement and return its rows",
-            "id | name\n1 | Ada",
-        ))
+        .tool(query())
         .instructions("Use `query` for anything that needs the database.")
         .deferred("run SQL against the orders database")
         .named("database")

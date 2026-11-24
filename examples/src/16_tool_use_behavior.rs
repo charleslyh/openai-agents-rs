@@ -22,19 +22,28 @@ use std::sync::Arc;
 
 use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{
-    Agent, FunctionTool, Model, ModelSettings, RunOptions, Runner, ToolChoice, ToolUseBehavior,
+    function_tool, Agent, Model, ModelSettings, RunOptions, Runner, ToolChoice, ToolUseBehavior,
     ToolsToFinalOutputResult,
 };
+
+/// Look up the order status.
+#[function_tool]
+async fn lookup() -> String {
+    "shipped".to_string()
+}
+
+/// Submit the final answer.
+#[function_tool]
+async fn submit_answer() -> String {
+    "42".to_string()
+}
 
 /// An agent with two tools, whose model follows `steps`.
 fn agent(steps: Vec<ModelStep>) -> (Agent, Arc<ScriptedModel>) {
     let model = Arc::new(ScriptedModel::new(steps));
     let agent = Agent::new("Assistant")
         .model(Arc::clone(&model) as Arc<dyn Model>)
-        .tools(vec![
-            FunctionTool::constant("lookup", "Look up the order status.", "shipped"),
-            FunctionTool::constant("submit_answer", "Submit the final answer.", "42"),
-        ]);
+        .tools(vec![lookup(), submit_answer()]);
     (agent, model)
 }
 

@@ -31,9 +31,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
-use opai_agents::{Agent, FileRunStateStore, FunctionTool, RunOptions, RunStateStore, Runner};
+use opai_agents::{function_tool, Agent, FileRunStateStore, RunOptions, RunStateStore, Runner};
 
 const KEY: &str = "ticket-42";
+
+/// Refund an order.
+#[function_tool(needs_approval)]
+async fn refund(order: String) -> String {
+    format!("refunded:{order}")
+}
 
 /// The agent both "processes" use, with the model's scripted answers.
 ///
@@ -43,12 +49,7 @@ fn new_agent(steps: Vec<ModelStep>) -> Agent {
     Agent::new("Support")
         .instructions("Refund the order the customer names.")
         .model(Arc::new(ScriptedModel::new(steps)))
-        .tools(vec![FunctionTool::constant(
-            "refund",
-            "Refund an order.",
-            "refunded",
-        )
-        .with_needs_resolution(true)])
+        .tools(vec![refund()])
 }
 
 #[tokio::main]

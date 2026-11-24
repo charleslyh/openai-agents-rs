@@ -1,10 +1,11 @@
-//! Named capabilities: a bundle of tools, instructions and guardrails under one name (X-007)
+//! Capability: one bundle of abilities, shared by several agents (Rust-only)
 //!
-//! A `Capability` contributes parts to an agent: tools, an instruction paragraph, input/output
-//! guardrails, default model settings and required extension types. Mounting one is the same as
-//! handing over its parts by hand - both agents below behave identically.
+//! A `Capability` packages tools and instructions under one name. Mount the same capability on
+//! several agents and each of them gets the whole bundle, without wiring it up again.
 //!
-//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
+//! Two agents with different jobs both mount `math`. The model is scripted, so each run is
+//! repeatable and needs no key: each agent is asked a different question and answers it with a
+//! tool that came from the capability.
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example capability
@@ -16,12 +17,22 @@ use common::print;
 
 use std::sync::Arc;
 
-use opai_agents::prelude::*;
-use opai_agents::{Capability, CapabilityParts, FunctionTool};
+use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
+use opai_agents::{function_tool, Agent, Capability, CapabilityParts, RunOptions, Runner};
 
-/// A named bundle: two tools, a paragraph of instructions and an output guardrail.
-// A capability packages everything one feature needs, so an agent gets all of it with one
-// `.capability(..)` call instead of wiring tools, prompt text and guardrails separately.
+/// Add two numbers.
+#[function_tool]
+async fn add(a: f64, b: f64) -> f64 {
+    a + b
+}
+
+/// Multiply two numbers.
+#[function_tool]
+async fn multiply(a: f64, b: f64) -> f64 {
+    a * b
+}
+
+/// The bundle: two tools and the instruction that goes with them.
 struct MathCapability;
 
 impl Capability for MathCapability {
@@ -29,60 +40,43 @@ impl Capability for MathCapability {
         "math"
     }
 
-    // `parts` lists what the capability contributes. The agent merges them into its own tools,
-    // instructions and guardrails when the capability is mounted.
     fn parts(&self) -> CapabilityParts {
         CapabilityParts::new()
-            .tools(vec![
-                FunctionTool::constant("add", "Add two numbers", "0"),
-                FunctionTool::constant("multiply", "Multiply two numbers", "0"),
-            ])
-            .instructions("Answer with a number only.")
-            // A check on the agent's final output. `fail` makes the run return an error instead of
-            // the answer.
-            .output_guardrail(output_guardrail(
-                "numeric",
-                |_ctx, _agent, output| async move {
-                    let text = output.as_str().unwrap_or_default().trim().to_string();
-                    if text.chars().all(|c| c.is_ascii_digit() || c == '.') {
-                        GuardrailFunctionOutput::pass(serde_json::Value::Null)
-                    } else {
-                        GuardrailFunctionOutput::fail("not a number", Severity::Medium)
-                    }
-                },
-            ))
+            .instructions("Use the math tools for any arithmetic.")
+            .tools(vec![add(), multiply()])
     }
+}
+
+/// A model that calls `tool` once, then gives `answer`.
+fn scripted(tool: &str, arguments: &str, answer: &str) -> Arc<ScriptedModel> {
+    Arc::new(ScriptedModel::new([
+        ModelStep::from(ItemHelpers::function_tool_call(tool, arguments, "c1")),
+        ModelStep::from(ItemHelpers::text_message(answer)),
+    ]))
+}
+
+async fn ask(agent: &Agent, input: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let tools: Vec<&str> = agent.local_tools().map(|t| t.name.as_str()).collect();
+    print::note(&format!("{} has tools {tools:?}", agent.name));
+    print::user(input);
+    let result = Runner::run(agent, input, RunOptions::default()).await?;
+    print::run_items(&result);
+    Ok(())
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let model = common::model()?;
-
-    // Mounted as a bundle.
-    let with_capability = Agent::new("Support")
-        .instructions("You are a helpful assistant.")
-        .model(Arc::clone(&model))
+    let tutor = Agent::new("Tutor")
+        .instructions("You are a maths tutor.")
+        .model(scripted("multiply", r#"{"a":6,"b":7}"#, "6 times 7 is 42."))
         .capability(MathCapability);
 
-    // The same parts, handed over by hand. This is what `.capability(..)` saves you from writing:
-    // the instructions are appended, the tools and guardrails are added to the agent's own.
-    let by_hand = Agent::new("Support")
-        .instructions(format!(
-            "You are a helpful assistant.\n\n{}",
-            MathCapability.parts().instructions.unwrap_or_default()
-        ))
-        .model(Arc::clone(&model))
-        .tools(MathCapability.parts().tools.clone())
-        .output_guardrails(MathCapability.parts().output_guardrails.clone());
+    let cashier = Agent::new("Cashier")
+        .instructions("You are a cashier.")
+        .model(scripted("add", r#"{"a":19,"b":23}"#, "The total is 42."))
+        .capability(MathCapability);
 
-    let input = "What is 6 times 7?";
-    print::user(input);
-    for (label, agent) in [("mounted", &with_capability), ("by hand", &by_hand)] {
-        print::note(label);
-        match Runner::run(agent, input, RunOptions::new()).await {
-            Ok(result) => print::run_result(&result),
-            Err(e) => print::note(&e.to_string()),
-        }
-    }
+    ask(&tutor, "What is 6 times 7?").await?;
+    ask(&cashier, "What is 19 plus 23?").await?;
     Ok(())
 }
