@@ -17,13 +17,13 @@ pub fn agent() -> Result<Agent, Box<dyn std::error::Error>> {
         .model(super::model_or_offline()?))
 }
 
-/// Send `question` through a new agent that uses `session`, and print the whole run.
+/// Run `question` through a new agent that uses `session`, and print the whole run.
 ///
 /// The session supplies the earlier items as model input and receives this run's items when the
 /// run ends. The question is echoed before the model responds, then every item of the run goes
 /// through the shared writer, so reasoning is printed too. An example that wants a heading
 /// prints its own note.
-pub async fn ask(
+pub async fn run(
     session: &Arc<dyn Session>,
     question: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {

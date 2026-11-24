@@ -63,12 +63,12 @@ async fn run_interleaved(path: &Path) -> Result<(), Box<dyn std::error::Error>> 
         let session = session_for(path, name)?;
         let message = format!("I am {name}. My favourite colour is {colour}.");
         print::note(name);
-        common::chat::ask(&session, &message).await?;
+        common::chat::run(&session, &message).await?;
     }
     for user in USERS {
         let session = session_for(path, user.name)?;
         print::note(user.name);
-        common::chat::ask(&session, "What is my favourite colour?").await?;
+        common::chat::run(&session, "What is my favourite colour?").await?;
     }
     Ok(())
 }
@@ -108,7 +108,7 @@ async fn reopen_survivors(path: &Path) -> Result<(), Box<dyn std::error::Error>>
     for user in survivors {
         let session = session_for(path, user)?;
         print::note(user);
-        common::chat::ask(&session, "Remind me: what did I tell you about myself?").await?;
+        common::chat::run(&session, "Remind me: what did I tell you about myself?").await?;
     }
     Ok(())
 }

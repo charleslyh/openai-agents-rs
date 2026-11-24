@@ -877,7 +877,7 @@ fn transcript_agent(result: &RunResult) -> &str {
 /// Print every item of a completed run through the shared writer.
 ///
 /// [`run_items`] owns a printer and calls this; helpers that hold their own printer (e.g.
-/// `chat::ask`) call it directly. Either way reasoning, tool calls and the answer come from one
+/// `chat::run`) call it directly. Either way reasoning, tool calls and the answer come from one
 /// path, so a caller never drops reasoning by printing only the final answer.
 pub fn write_run_items<W: Write>(printer: &mut Printer<W>, result: &RunResult) -> io::Result<()> {
     write_items(printer, &result.new_items)

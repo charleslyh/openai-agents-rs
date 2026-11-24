@@ -67,7 +67,7 @@ async fn remember_name(backend: &str) -> Result<(), Box<dyn std::error::Error>> 
     {
         // Fresh start: clear whatever a previous invocation stored.
         let session = open(backend, true).await?;
-        common::chat::ask(&session, "My name is Mina. Remember that.").await?;
+        common::chat::run(&session, "My name is Mina. Remember that.").await?;
     }
 
     print::tag("note", "Session dropped");
@@ -80,6 +80,6 @@ async fn recall_name(backend: &str) -> Result<(), Box<dyn std::error::Error>> {
     // Reopen: keep the stored history.
     let session = open(backend, false).await?;
     print::history(&session, "note").await?;
-    common::chat::ask(&session, "What is my name?").await?;
+    common::chat::run(&session, "What is my name?").await?;
     Ok(())
 }
