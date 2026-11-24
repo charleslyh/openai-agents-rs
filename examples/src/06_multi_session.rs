@@ -54,6 +54,9 @@ const USERS: [User; 3] = [
     },
 ];
 
+/// The id cleared in step 3; every other id survives and is reopened in step 4.
+const CLEARED_USER: &str = "bob";
+
 /// What a request handler does per user: open that user's session in the shared database.
 fn session_for(path: &str, user: &str) -> Result<Arc<dyn Session>, Box<dyn std::error::Error>> {
     Ok(SqliteSession::open(user, path)?.shared())
@@ -109,8 +112,10 @@ async fn show_histories(path: &str) -> Result<(), Box<dyn std::error::Error>> {
 
 /// Step 3: clearing one id leaves the other ids' stored items untouched.
 async fn clear_one_session(path: &str) -> Result<(), Box<dyn std::error::Error>> {
-    print::note("clear bob's session; the others are untouched");
-    session_for(path, "bob")?.clear_session().await?;
+    print::note(&format!(
+        "clear {CLEARED_USER}'s session; the others are untouched"
+    ));
+    session_for(path, CLEARED_USER)?.clear_session().await?;
     let mut lines = Vec::new();
     for user in USERS {
         let items = session_for(path, user.name)?.get_items(None).await?.len();
@@ -120,10 +125,15 @@ async fn clear_one_session(path: &str) -> Result<(), Box<dyn std::error::Error>>
     Ok(())
 }
 
-/// Step 4: reopen the surviving ids from the file and continue from their own history.
+/// Step 4: reopen every id that survived step 3 and continue from its own history.
 async fn reopen_survivors(path: &str) -> Result<(), Box<dyn std::error::Error>> {
-    print::note("reopen alice and carol from the file");
-    for user in ["alice", "carol"] {
+    let survivors: Vec<&str> = USERS
+        .iter()
+        .filter(|user| user.name != CLEARED_USER)
+        .map(|user| user.name)
+        .collect();
+    print::note(&format!("reopen {} from the file", survivors.join(" and ")));
+    for user in survivors {
         let session = session_for(path, user)?;
         print::note(user);
         common::chat::ask(&session, "Remind me: what did I tell you about myself?").await?;
