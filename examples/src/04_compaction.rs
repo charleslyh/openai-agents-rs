@@ -5,9 +5,10 @@
 //! `CompactingSession` wraps a session store. Once the stored history passes a trigger, old
 //! exchanges are replaced by a model-written summary; the most recent exchanges stay word for word.
 //!
-//! A compaction is logged when it happens, by the summarizer that writes the notes. The session
-//! calls it only when a trigger fired and there are old exchanges to fold, so there is no need to
-//! look for a `<conversation_summary>` marker in the stored items after every run. That log lands
+//! A compaction is logged in two steps: `[compacting]` when the summary call starts, and
+//! `[compacted]` with the folded notes when it succeeds. The session calls the summarizer only
+//! when a trigger fired and there are old exchanges to fold, so these lines mark a real compaction,
+//! not a `<conversation_summary>` marker found in the stored items after every run. Both lines land
 //! while the run is being saved, i.e. before the answer is printed.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
@@ -30,19 +31,20 @@ use serde_json::Value;
 /// Reports a compaction as it happens, by wrapping the summarizer that writes the notes.
 ///
 /// `CompactingSession` calls `summarize` only after the trigger fires and only when there are
-/// exchanges older than `keep_recent_exchanges` to fold, so one successful call is one real
-/// compaction. A failed summary returns early without a log line. `usage` is forwarded so
-/// `CompactingSession::summarizer_usage` still accounts for the extra model call.
+/// exchanges older than `keep_recent_exchanges` to fold, so one call starts one compaction. The
+/// `[compacting]` line goes out before the model call; `[compacted]` follows with the notes only
+/// when it succeeded. `usage` is forwarded so `CompactingSession::summarizer_usage` still
+/// accounts for the extra model call.
 struct LoggingSummarizer {
     inner: Arc<dyn Summarizer>,
-    compactions: AtomicUsize,
+    started: AtomicUsize,
 }
 
 impl LoggingSummarizer {
     fn new(inner: Arc<dyn Summarizer>) -> Self {
         Self {
             inner,
-            compactions: AtomicUsize::new(0),
+            started: AtomicUsize::new(0),
         }
     }
 }
@@ -54,19 +56,13 @@ impl Summarizer for LoggingSummarizer {
         previous_summary: Option<&str>,
         items: &[Value],
     ) -> Result<String, AgentsError> {
-        let notes = self.inner.summarize(previous_summary, items).await?;
-        let round = self.compactions.fetch_add(1, Ordering::Relaxed) + 1;
-        let merged = if previous_summary.is_some() {
-            ", merged with earlier notes"
-        } else {
-            ""
-        };
-        let summary = format!(
-            "#{round}: {} older items -> {} chars of notes{merged}",
-            items.len(),
-            notes.chars().count()
+        let round = self.started.fetch_add(1, Ordering::Relaxed) + 1;
+        let _ = common::print::Printer::new("").note_tag(
+            "compacting",
+            &format!("#{round}: {} older items", items.len()),
         );
-        let _ = common::print::Printer::new("").note_tag("compaction", &summary);
+        let notes = self.inner.summarize(previous_summary, items).await?;
+        let _ = common::print::Printer::new("").note_tag_one_line("compacted", &notes);
         Ok(notes)
     }
 
@@ -154,16 +150,16 @@ mod tests {
         session.add_items(exchange("one")).await.unwrap();
         session.add_items(exchange("two")).await.unwrap();
         assert_eq!(
-            observer.compactions.load(Ordering::Relaxed),
+            observer.started.load(Ordering::Relaxed),
             0,
             "below the trigger"
         );
 
         session.add_items(exchange("three")).await.unwrap();
         assert_eq!(
-            observer.compactions.load(Ordering::Relaxed),
+            observer.started.load(Ordering::Relaxed),
             1,
-            "one compaction, one log line"
+            "one compaction started"
         );
     }
 }
