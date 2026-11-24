@@ -10,8 +10,6 @@
 //! leave each history with only its own messages, clearing one id leaves the others untouched, and
 //! reopening the survivors continues from their own history.
 //!
-//! `DB_PATH` chooses the file (default `/tmp/agents-multi-session.db`).
-//!
 //! ```bash
 //! cargo run -p opai-agents-examples --example multi_session
 //! ```
@@ -21,8 +19,9 @@
 
 mod common;
 
-use common::print;
+use common::{paths, print};
 
+use std::path::Path;
 use std::sync::Arc;
 
 use opai_agents::{Session, SqliteSession};
@@ -52,12 +51,12 @@ const USERS: [User; 3] = [
 const CLEARED_USER: &str = "bob";
 
 /// What a request handler does per user: open that user's session in the shared database.
-fn session_for(path: &str, user: &str) -> Result<Arc<dyn Session>, Box<dyn std::error::Error>> {
+fn session_for(path: &Path, user: &str) -> Result<Arc<dyn Session>, Box<dyn std::error::Error>> {
     Ok(SqliteSession::open(user, path)?.shared())
 }
 
 /// Start from empty histories so an earlier invocation cannot leak into this one.
-async fn clear_sessions(path: &str) -> Result<(), Box<dyn std::error::Error>> {
+async fn clear_sessions(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     for user in USERS {
         session_for(path, user.name)?.clear_session().await?;
     }
@@ -65,7 +64,7 @@ async fn clear_sessions(path: &str) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// Steps 1-2: tell each user its colour, then ask each one again in a second pass.
-async fn run_interleaved(path: &str) -> Result<(), Box<dyn std::error::Error>> {
+async fn run_interleaved(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     print::note("interleaved sessions");
     for User { name, colour } in USERS {
         let session = session_for(path, name)?;
@@ -82,7 +81,7 @@ async fn run_interleaved(path: &str) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// Step 2 proof: print each stored history to show that no messages crossed over.
-async fn show_histories(path: &str) -> Result<(), Box<dyn std::error::Error>> {
+async fn show_histories(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     print::note("what each session holds (only its own messages)");
     for user in USERS {
         print::history(&session_for(path, user.name)?, user.name).await?;
@@ -91,7 +90,7 @@ async fn show_histories(path: &str) -> Result<(), Box<dyn std::error::Error>> {
 }
 
 /// Step 3: clearing one id leaves the other ids' stored items untouched.
-async fn clear_one_session(path: &str) -> Result<(), Box<dyn std::error::Error>> {
+async fn clear_one_session(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     print::note(&format!(
         "clear {CLEARED_USER}'s session; the others are untouched"
     ));
@@ -106,7 +105,7 @@ async fn clear_one_session(path: &str) -> Result<(), Box<dyn std::error::Error>>
 }
 
 /// Step 4: reopen every id that survived step 3 and continue from its own history.
-async fn reopen_survivors(path: &str) -> Result<(), Box<dyn std::error::Error>> {
+async fn reopen_survivors(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let survivors: Vec<&str> = USERS
         .iter()
         .filter(|user| user.name != CLEARED_USER)
@@ -123,8 +122,8 @@ async fn reopen_survivors(path: &str) -> Result<(), Box<dyn std::error::Error>> 
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let path = std::env::var("DB_PATH").unwrap_or_else(|_| "/tmp/agents-multi-session.db".into());
-    print::note(&format!("one database: {path}"));
+    let path = paths::example_path("agents-multi-session.db")?;
+    print::note("one database shared by three sessions");
 
     clear_sessions(&path).await?;
     run_interleaved(&path).await?;
