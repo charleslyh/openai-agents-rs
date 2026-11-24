@@ -27,20 +27,16 @@ async fn get_weather(city: String) -> String {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Weather")
-        .instructions(
-            "Call get_weather once per city, all in the same turn, then compare the cities.",
-        )
         .model(common::model()?)
         .tools(vec![get_weather()]);
 
-    // Two separate switches. `parallel_tool_calls` lets the *model* ask for several calls in one
-    // turn; `concurrency` is how many of them the *runner* executes at once. Without both, the
-    // calls would be requested or executed one by one.
     let options = RunOptions::new()
+        // `parallel_tool_calls` (model side): ask for several tool calls in one turn.
         .tune(|s| s.parallel_tool_calls = Some(true))
         .tools(|t| {
             *t = t
                 .clone()
+                // `concurrency` (runner side): how many of those calls execute at once.
                 .execution(ToolExecutionConfig::new().concurrency(4))
         });
 
@@ -48,6 +44,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // about 0.5 s instead of 1 s.
     let input = "Compare the weather in Paris and Tokyo.";
     print::user(input);
+
     let result = Runner::run(&agent, input, options).await?;
     print::run_items(&result);
     Ok(())
