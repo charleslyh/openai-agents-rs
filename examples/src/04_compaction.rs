@@ -5,6 +5,11 @@
 //! `CompactingSession` wraps a session store. Once the stored history passes a trigger, old
 //! exchanges are replaced by a model-written summary; the most recent exchanges stay word for word.
 //!
+//! A compaction is logged when it happens, by the summarizer that writes the notes. The session
+//! calls it only when a trigger fired and there are old exchanges to fold, so there is no need to
+//! look for a `<conversation_summary>` marker in the stored items after every run. That log lands
+//! while the run is being saved, i.e. before the answer is printed.
+//!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash
@@ -13,11 +18,62 @@
 
 mod common;
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use opai_agents::{
-    Agent, CompactingSession, InMemorySession, ModelSummarizer, RunOptions, Runner, Session,
+    async_trait, Agent, AgentsError, CompactingSession, InMemorySession, ModelSummarizer,
+    RunOptions, Runner, Session, Summarizer, Usage,
 };
+use serde_json::Value;
+
+/// Reports a compaction as it happens, by wrapping the summarizer that writes the notes.
+///
+/// `CompactingSession` calls `summarize` only after the trigger fires and only when there are
+/// exchanges older than `keep_recent_exchanges` to fold, so one successful call is one real
+/// compaction. A failed summary returns early without a log line. `usage` is forwarded so
+/// `CompactingSession::summarizer_usage` still accounts for the extra model call.
+struct LoggingSummarizer {
+    inner: Arc<dyn Summarizer>,
+    compactions: AtomicUsize,
+}
+
+impl LoggingSummarizer {
+    fn new(inner: Arc<dyn Summarizer>) -> Self {
+        Self {
+            inner,
+            compactions: AtomicUsize::new(0),
+        }
+    }
+}
+
+#[async_trait]
+impl Summarizer for LoggingSummarizer {
+    async fn summarize(
+        &self,
+        previous_summary: Option<&str>,
+        items: &[Value],
+    ) -> Result<String, AgentsError> {
+        let notes = self.inner.summarize(previous_summary, items).await?;
+        let round = self.compactions.fetch_add(1, Ordering::Relaxed) + 1;
+        let merged = if previous_summary.is_some() {
+            ", merged with earlier notes"
+        } else {
+            ""
+        };
+        let summary = format!(
+            "#{round}: {} older items -> {} chars of notes{merged}",
+            items.len(),
+            notes.chars().count()
+        );
+        let _ = common::print::Printer::new("").note_tag("compaction", &summary);
+        Ok(notes)
+    }
+
+    fn usage(&self) -> Usage {
+        self.inner.usage()
+    }
+}
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -33,13 +89,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // does not change; it just receives a different `Session`.
     let store = InMemorySession::shared("compaction-demo");
 
-    // Kept low so the compaction shows up within a few runs.
-    let session: Arc<dyn Session> =
-        CompactingSession::new(store.clone(), Arc::new(ModelSummarizer::new(model)))
-            .trigger_items(6)
-            // The newest exchange(s) stay verbatim, so the model keeps exact wording where it matters.
-            .keep_recent_exchanges(1)
-            .shared();
+    // Kept low so the compaction shows up within a few runs. The logging wrapper is the only
+    // observer: it reports the compaction itself, not a marker found in the store afterwards.
+    let inner = ModelSummarizer::new(model);
+    let summarizer = Arc::new(LoggingSummarizer::new(Arc::new(inner)));
+    let session: Arc<dyn Session> = CompactingSession::new(store.clone(), summarizer)
+        .trigger_items(6)
+        // The newest exchange(s) stay verbatim, so the model keeps exact wording where it matters.
+        .keep_recent_exchanges(1)
+        .shared();
 
     for input in [
         "Name one famous lighthouse.",
@@ -52,19 +110,60 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let result = Runner::run(&agent, input, options).await?;
         common::print::run_result(&result);
 
-        // Read the wrapped store directly to see what is really kept. The summary is stored as
-        // an ordinary message that starts with `<conversation_summary>`.
-        let items = store.get_items(None).await?;
-        let compacted = items.iter().any(|item| {
-            item.get("content")
-                .and_then(|c| c.as_str())
-                .is_some_and(|c| c.starts_with("<conversation_summary>"))
-        });
-        common::print::note(&format!(
-            "stored items: {}{}",
-            items.len(),
-            if compacted { " (compacted)" } else { "" }
-        ));
+        // A snapshot of what the store keeps. Compaction itself is reported by the summarizer
+        // when it happens; this count never decides whether one occurred.
+        let stored = store.get_items(None).await?.len();
+        common::print::note(&format!("stored items: {stored}"));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Stands in for the model, so the trigger (not a provider) decides when a log is written.
+    struct StubSummarizer;
+
+    #[async_trait]
+    impl Summarizer for StubSummarizer {
+        async fn summarize(
+            &self,
+            _previous: Option<&str>,
+            items: &[Value],
+        ) -> Result<String, AgentsError> {
+            Ok(format!("{} items condensed", items.len()))
+        }
+    }
+
+    fn exchange(label: &str) -> Vec<Value> {
+        vec![
+            serde_json::json!({"role": "user", "content": format!("{label}?")}),
+            serde_json::json!({"role": "assistant", "content": label}),
+        ]
+    }
+
+    #[tokio::test]
+    async fn the_log_follows_the_compaction_not_every_write() {
+        let store = InMemorySession::shared("s");
+        let observer = Arc::new(LoggingSummarizer::new(Arc::new(StubSummarizer)));
+        let session = CompactingSession::new(store, observer.clone())
+            .trigger_items(4)
+            .keep_recent_exchanges(1);
+
+        session.add_items(exchange("one")).await.unwrap();
+        session.add_items(exchange("two")).await.unwrap();
+        assert_eq!(
+            observer.compactions.load(Ordering::Relaxed),
+            0,
+            "below the trigger"
+        );
+
+        session.add_items(exchange("three")).await.unwrap();
+        assert_eq!(
+            observer.compactions.load(Ordering::Relaxed),
+            1,
+            "one compaction, one log line"
+        );
+    }
 }
