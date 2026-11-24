@@ -108,11 +108,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         print::user(input);
         let result = Runner::run(&agent, input, options).await?;
         print::run_result(&result);
-
-        // A snapshot of what the store keeps. Compaction itself is reported by the summarizer
-        // when it happens; this count never decides whether one occurred.
-        let stored = store.get_items(None).await?.len();
-        print::note(&format!("stored items: {stored}"));
     }
     Ok(())
 }
