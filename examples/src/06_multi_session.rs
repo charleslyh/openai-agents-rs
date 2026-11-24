@@ -7,16 +7,16 @@
 //! one server, many ids.)
 //!
 //! Two users share one file, recreated at the start of every run. `session_for(path, user)`
-//! opens one handle per id; interleaved runs leave each history with only its own messages,
-//! clearing one id leaves the other untouched, and reopening the survivor continues from its own
-//! history.
+//! opens one handle per id; interleaved runs leave each history with only its own messages, and
+//! clearing one id leaves the other untouched. Reopening then asks both ids the same follow-up:
+//! the surviving history can answer it, the cleared one has nothing to answer from.
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example multi_session
 //! ```
 //!
 //! Without `OPENAI_API_KEY` the offline model gives fixed replies; the stored histories and item
-//! counts still show the isolation. Use a real key to see the answers differ.
+//! counts still show the isolation. Use a real key to see only the surviving session answer.
 
 mod common;
 
@@ -44,7 +44,7 @@ const USERS: [User; 2] = [
     },
 ];
 
-/// The id cleared in step 3; the other id keeps its history.
+/// The id cleared in step 3; step 4 asks it too, to show what a cleared history cannot answer.
 const CLEARED_USER: &str = "bob";
 
 /// What a request handler does per user: open that user's session in the shared database.
@@ -93,15 +93,11 @@ async fn clear_one_session(path: &Path) -> Result<(), Box<dyn std::error::Error>
     Ok(())
 }
 
-/// Step 4: reopen every id that survived step 3 and continue from its own history.
-async fn reopen_survivors(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let survivors: Vec<&str> = USERS
-        .iter()
-        .filter(|user| user.name != CLEARED_USER)
-        .map(|user| user.name)
-        .collect();
-    print::note(&format!("reopen {} from the file", survivors.join(" and ")));
-    for user in survivors {
+/// Step 4: reopen every id — including the cleared one — and ask the same follow-up.
+async fn reopen_sessions(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let ids: Vec<&str> = USERS.iter().map(|user| user.name).collect();
+    print::note(&format!("reopen {} from the file", ids.join(" and ")));
+    for user in ids {
         let session = session_for(path, user)?;
         print::note(user);
         common::chat::run(&session, "Remind me: what did I tell you about myself?").await?;
@@ -117,7 +113,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     run_interleaved(&path).await?;
     show_histories(&path).await?;
     clear_one_session(&path).await?;
-    reopen_survivors(&path).await?;
+    reopen_sessions(&path).await?;
 
     Ok(())
 }
