@@ -62,7 +62,7 @@ path = "src/06_multi_session.rs"
 
 # Tools
 [[example]]
-name = "tools"
+name = "function_tool"
 path = "src/07_function_tool.rs"
 
 [[example]]

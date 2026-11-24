@@ -24,8 +24,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `RunOptions` holds per-run settings; the defaults are enough here.
     let input = "Tell me about recursion in programming.";
     common::print::user(input);
-    let result = Runner::run(&agent, input, RunOptions::new()).await?;
 
+    let result = Runner::run(&agent, input, RunOptions::new()).await?;
     // The formatter reads the final output from the result: text, or pretty JSON for structured output.
     common::print::final_output(&result);
     Ok(())
