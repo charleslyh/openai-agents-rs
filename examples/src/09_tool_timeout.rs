@@ -38,14 +38,15 @@ fn slow_report() -> FunctionTool {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let agent = Agent::new("Ops")
-        .instructions("Use slow_report to build reports. If it times out, say so.")
+    let agent = Agent::new("Assistant")
         .model(common::model()?)
         .tools(vec![slow_report()]);
 
     let input = "Build the quarterly report.";
     print::user(input);
+
     let result = Runner::run(&agent, input, RunOptions::default()).await?;
     print::run_items(&result);
+
     Ok(())
 }
