@@ -6,17 +6,17 @@
 //! the id keeps their histories apart. (`RedisSession` and `PostgresSession` work the same way:
 //! one server, many ids.)
 //!
-//! Three users share one file, recreated at the start of every run. `session_for(path, user)`
+//! Two users share one file, recreated at the start of every run. `session_for(path, user)`
 //! opens one handle per id; interleaved runs leave each history with only its own messages,
-//! clearing one id leaves the others untouched, and reopening the survivors continues from their
-//! own history.
+//! clearing one id leaves the other untouched, and reopening the survivor continues from its own
+//! history.
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example multi_session
 //! ```
 //!
-//! Without `OPENAI_API_KEY` the offline model gives fixed replies; the histories printed after
-//! each step still show the isolation. Use a real key to see the answers differ.
+//! Without `OPENAI_API_KEY` the offline model gives fixed replies; the stored histories and item
+//! counts still show the isolation. Use a real key to see the answers differ.
 
 mod common;
 
@@ -33,7 +33,7 @@ struct User {
     colour: &'static str,
 }
 
-const USERS: [User; 3] = [
+const USERS: [User; 2] = [
     User {
         name: "alice",
         colour: "teal",
@@ -42,13 +42,9 @@ const USERS: [User; 3] = [
         name: "bob",
         colour: "orange",
     },
-    User {
-        name: "carol",
-        colour: "green",
-    },
 ];
 
-/// The id cleared in step 3; every other id survives and is reopened in step 4.
+/// The id cleared in step 3; the other id keeps its history.
 const CLEARED_USER: &str = "bob";
 
 /// What a request handler does per user: open that user's session in the shared database.
@@ -82,10 +78,10 @@ async fn show_histories(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Step 3: clearing one id leaves the other ids' stored items untouched.
+/// Step 3: clearing one id leaves the other id's stored items untouched.
 async fn clear_one_session(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     print::note(&format!(
-        "clear {CLEARED_USER}'s session; the others are untouched"
+        "clear {CLEARED_USER}'s session; the other session is untouched"
     ));
     session_for(path, CLEARED_USER)?.clear_session().await?;
     let mut lines = Vec::new();
@@ -116,7 +112,7 @@ async fn reopen_survivors(path: &Path) -> Result<(), Box<dyn std::error::Error>>
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = paths::fresh_example_file("agents-multi-session.db")?;
-    print::note("one database shared by three sessions");
+    print::note(&format!("one database shared by {} sessions", USERS.len()));
 
     run_interleaved(&path).await?;
     show_histories(&path).await?;
