@@ -57,21 +57,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // The model gets the reason a read was refused, but never the host directory. The same check
     // is a public function, so you can ask it yourself...
-    print::tag("refused", "why the file reads were refused");
-    for path in ["../../etc/passwd", "/etc/passwd"] {
-        if let Err(error) = file_read::resolve(&dir, path) {
-            print::note(&format!("{path}: {error}"));
-        }
-    }
+    let reasons: Vec<String> = ["../../etc/passwd", "/etc/passwd"]
+        .into_iter()
+        .filter_map(|path| {
+            file_read::resolve(&dir, path)
+                .err()
+                .map(|error| format!("{path}: {error}"))
+        })
+        .collect();
+    print::tag_block("refused", &reasons.join("\n"));
 
     // ...and so is the address check behind `web_fetch`.
-    print::tag("reachable", "which addresses web_fetch will reach");
+    let mut reach = Vec::new();
     for ip in ["93.184.216.34", "169.254.169.254", "127.0.0.1", "10.0.0.5"] {
         let reachable = web_fetch::is_reachable(ip.parse()?);
-        print::note(&format!(
+        reach.push(format!(
             "{ip}: {}",
             if reachable { "yes" } else { "refused" }
         ));
     }
+    print::tag_block("reachable", &reach.join("\n"));
     Ok(())
 }
