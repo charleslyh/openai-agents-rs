@@ -13,7 +13,7 @@
 //! cargo run -p opai-agents-examples --example trace_export
 //! ```
 //!
-//! No key is needed: without `OPENAI_API_KEY` the offline model answers.
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! The JSONL file holds one object per event; `jq <file>` reads it.
 
@@ -54,7 +54,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let agent = Agent::new("Ops")
         .instructions("Use get_city_metrics for every city you are asked about.")
-        .model(common::model_or_offline()?)
+        .model(common::model()?)
         .tools(vec![get_city_metrics()]);
 
     let input = "Give me the city metrics for Berlin.";

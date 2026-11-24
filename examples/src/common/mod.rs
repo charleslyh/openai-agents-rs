@@ -12,6 +12,7 @@
 pub mod chat;
 pub mod paths;
 pub mod print;
+pub mod spy;
 pub mod stream;
 
 use std::io::{self, Write};
@@ -78,20 +79,6 @@ pub fn model() -> Result<Arc<dyn Model>, Box<dyn std::error::Error>> {
                 api_key,
                 base_url.as_deref(),
             )))
-        }
-    }
-}
-
-/// The configured model, or the offline model when no key is set.
-///
-/// Examples whose point is something else — a session, an exporter — can then be run by anyone,
-/// with or without credentials.
-pub fn model_or_offline() -> Result<Arc<dyn Model>, Box<dyn std::error::Error>> {
-    match std::env::var("OPENAI_API_KEY") {
-        Ok(_) => model(),
-        Err(_) => {
-            print::note("OPENAI_API_KEY is not set: answering with the offline model");
-            Ok(Arc::new(opai_agents::providers::OfflineModel))
         }
     }
 }

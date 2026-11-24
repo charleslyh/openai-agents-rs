@@ -4,8 +4,7 @@
 //! agent, run it with the session, print the exchange) is the same, so it lives here.
 //!
 //! `REASONING=1` asks the model to think before answering (off by default). `REASONING_EFFORT`
-//! picks the effort (`low` | `medium` | `high`, default `high`). The offline model ignores the
-//! setting, so an example still runs without a key.
+//! picks the effort (`low` | `medium` | `high`, default `high`).
 
 use std::sync::Arc;
 
@@ -20,7 +19,7 @@ use super::print;
 pub fn agent() -> Result<Agent, Box<dyn std::error::Error>> {
     Ok(Agent::new(super::SESSION_AGENT_NAME)
         .instructions("Answer in one short sentence, using the conversation so far.")
-        .model(super::model_or_offline()?))
+        .model(super::model()?))
 }
 
 /// Run `question` through a new agent that uses `session`, and print the whole run.

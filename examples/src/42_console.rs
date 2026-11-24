@@ -14,7 +14,7 @@
 //! cargo run -p opai-agents-examples --example console
 //! ```
 //!
-//! No key is needed: without `OPENAI_API_KEY` the offline model answers.
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! * `CONSOLE_ADDR` — where the console is. Default `127.0.0.1:7077`.
 //! * `CONSOLE_TOKEN` — the bearer token, when the console was started with one.
@@ -65,7 +65,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let agent = Agent::new("Ops")
         .instructions("Use get_city_metrics for every city you are asked about.")
-        .model(common::model_or_offline()?)
+        .model(common::model()?)
         .tools(vec![get_city_metrics()]);
 
     for (n, city) in ["Berlin", "Paris"].iter().enumerate() {

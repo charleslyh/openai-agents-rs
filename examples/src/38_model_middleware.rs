@@ -11,19 +11,23 @@
 //! Only the request is rewritten. The conversation the caller holds (the `RunResult` input, the
 //! session) keeps the original text; the model alone sees the redacted one.
 //!
-//! The model is scripted so the example needs no key, and so it can print exactly what the model
-//! was given.
+//! The example prints exactly what the model was given, as opposed to what the caller passed in.
+//!
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example model_middleware
 //! ```
 
+mod common;
+
+use common::spy::Spy;
+
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{
-    Agent, AgentsError, ModelInputData, ModelMiddleware, ModelOptions, RunConfig,
+    Agent, AgentsError, Model, ModelInputData, ModelMiddleware, ModelOptions, RunConfig,
     RunContextWrapper, RunOptions, Runner,
 };
 use serde_json::Value;
@@ -100,12 +104,11 @@ impl ModelMiddleware for AddNote {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let model = Arc::new(ScriptedModel::new([ModelStep::from(
-        ItemHelpers::text_message("I will write to the address you gave."),
-    )]));
+    // The spy sits below the middlewares, so it records what actually left the process.
+    let spy = Spy::new(common::model()?);
     let agent = Agent::new("Assistant")
         .instructions("You help users draft short e-mails.")
-        .model(Arc::clone(&model) as Arc<dyn opai_agents::Model>);
+        .model(Arc::clone(&spy) as Arc<dyn Model>);
 
     let options = RunOptions::new().config(
         RunConfig::default().with_model(
@@ -125,16 +128,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         result.final_output_as_str().unwrap_or_default()
     );
 
-    // The scripted model recorded the request, which is how this example can show what the
-    // model really received, as opposed to what the caller passed in.
-    let call = model.first_call().expect("the model was called once");
+    // The spy recorded the request, which is how this example can show what the model really
+    // received, as opposed to what the caller passed in.
+    let call = spy.calls().remove(0);
     println!("\nwhat the model received:");
-    println!(
-        "  instructions: {}",
-        call.system_instructions
-            .unwrap_or_default()
-            .replace('\n', " | ")
-    );
+    println!("  instructions: {}", call.instructions.replace('\n', " | "));
     println!("  input       : {}", call.input);
     Ok(())
 }

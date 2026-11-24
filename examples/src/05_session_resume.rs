@@ -15,8 +15,7 @@
 //!
 //! Set `SESSION_BACKEND=sqlite` or `memory` to switch backends.
 //!
-//! Without `OPENAI_API_KEY` the offline model cannot show memory, but history is still stored and
-//! printed on reopen.
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 
 mod common;
 

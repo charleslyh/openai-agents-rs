@@ -10,30 +10,35 @@
 //! * a name that matches nothing falls to an error that lists what is registered.
 //!
 //! `ProviderRegistry::from_env()` registers every preset whose key variable is set, which is what
-//! `zero_config_options()` does. This example builds the registry by hand so that it needs no key:
-//! three scripted providers stand in for real servers, and one more entry is a real HTTP provider
-//! for a local server that is built but never called.
+//! `zero_config_options()` does. This example builds the registry by hand: three providers that
+//! each hand out the configured model (and say which name they resolved), and one more entry that
+//! is a real HTTP provider for a local server, built but never called.
+//!
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example providers
 //! ```
 
+mod common;
+
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use opai_agents::providers::{infer_preset, Capabilities, Provider, ProviderRegistry, PRESETS};
-use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{Agent, Model, ModelProvider, RunOptions, Runner, UserError};
 
-/// A provider that always answers with one scripted reply, standing in for a real server.
-struct Canned(&'static str);
+/// A provider that hands out the configured model, and says which name reached it.
+struct Tagged {
+    tag: &'static str,
+    model: Arc<dyn Model>,
+}
 
 #[async_trait]
-impl ModelProvider for Canned {
-    async fn get_model(&self, _name: Option<&str>) -> Result<Arc<dyn Model>, UserError> {
-        Ok(Arc::new(ScriptedModel::new([ModelStep::from(
-            ItemHelpers::text_message(self.0),
-        )])))
+impl ModelProvider for Tagged {
+    async fn get_model(&self, name: Option<&str>) -> Result<Arc<dyn Model>, UserError> {
+        println!("  [{}] asked for {:?}", self.tag, name);
+        Ok(Arc::clone(&self.model))
     }
 }
 
@@ -58,22 +63,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // ---- A registry built by hand. ----
+    let model = common::model()?;
+    let tagged = |tag| -> Arc<dyn ModelProvider> {
+        Arc::new(Tagged {
+            tag,
+            model: Arc::clone(&model),
+        })
+    };
     let registry = ProviderRegistry::new()
-        .register(
-            "fast",
-            Arc::new(Canned("fast: quick answer")),
-            Capabilities::full(),
-        )
-        .register(
-            "deepseek",
-            Arc::new(Canned("deepseek: found by the model name")),
-            Capabilities::full(),
-        )
-        .register(
-            "smart",
-            Arc::new(Canned("smart: careful answer")),
-            Capabilities::full(),
-        )
+        .register("fast", tagged("fast"), Capabilities::full())
+        .register("deepseek", tagged("deepseek"), Capabilities::full())
+        .register("smart", tagged("smart"), Capabilities::full())
         // A real provider for a local OpenAI-compatible server (Ollama, vLLM, ...). Building it
         // opens no connection; the first run that routes here does.
         .register(
@@ -96,10 +96,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let options = RunOptions::new()
             .provider(Some(Arc::clone(&router)))
             .model(model);
-        let result = Runner::run(&agent, "Hello!", options).await?;
+        println!("model {model}");
+        let result = Runner::run(&agent, "Say hello in one word.", options).await?;
         println!(
-            "model {:<16} -> {}",
-            model,
+            "  answer: {}",
             result.final_output_as_str().unwrap_or_default()
         );
     }

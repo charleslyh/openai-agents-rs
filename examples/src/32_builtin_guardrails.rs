@@ -18,7 +18,7 @@
 //! cargo run -p opai-agents-examples --example builtin_guardrails
 //! ```
 //!
-//! No key is needed: without `OPENAI_API_KEY` the offline model answers.
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 
 mod common;
 
@@ -30,7 +30,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // A bad configuration is an error here, at start-up, not a filter that never fires.
     let agent = Agent::new("Support")
         .instructions("You help with billing questions. Answer in one short sentence.")
-        .model(common::model_or_offline()?)
+        .model(common::model()?)
         .tools(vec![opai_agents::tools::calculator()])
         // Ready-made guardrails, so common checks need no code of your own. The `.input()` /
         // `.output()` call chooses which side of the model a guard watches.

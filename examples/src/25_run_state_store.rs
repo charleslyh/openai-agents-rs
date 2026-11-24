@@ -6,7 +6,7 @@
 //! choose (an order id, a ticket number), with an optional time to live. Redis and Postgres have
 //! the same trait, so a worker on another machine can pick the run up.
 //!
-//! The example plays two "processes" with a scripted model, so it needs no key:
+//! The example plays two "processes" in one program:
 //!
 //! 1. The first process runs the agent. The model asks to call `refund`, which needs approval, so
 //!    the run pauses. The state is saved under the key `ticket-42`, and everything in memory is
@@ -18,6 +18,8 @@
 //! by hand (say, to turn a rejection into an approval) then fails to load instead of resuming.
 //! Without the variable the store warns and writes unsigned states.
 //!
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
+//!
 //! ```bash
 //! cargo run -p opai-agents-examples --example run_state_store
 //! AGENTS_STATE_KEY=change-me cargo run -p opai-agents-examples --example run_state_store
@@ -27,10 +29,8 @@ mod common;
 
 use common::{paths, print};
 
-use std::sync::Arc;
 use std::time::Duration;
 
-use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{function_tool, Agent, FileRunStateStore, RunOptions, RunStateStore, Runner};
 
 const KEY: &str = "ticket-42";
@@ -41,15 +41,15 @@ async fn refund(order: String) -> String {
     format!("refunded:{order}")
 }
 
-/// The agent both "processes" use, with the model's scripted answers.
+/// The agent both "processes" use.
 ///
 /// The agent itself is never stored, only the paused run is, so the resuming side must be able to
 /// build the same agent again (same name, same tools).
-fn new_agent(steps: Vec<ModelStep>) -> Agent {
-    Agent::new("Support")
+fn new_agent() -> Result<Agent, Box<dyn std::error::Error>> {
+    Ok(Agent::new("Support")
         .instructions("Refund the order the customer names.")
-        .model(Arc::new(ScriptedModel::new(steps)))
-        .tools(vec![refund()])
+        .model(common::model()?)
+        .tools(vec![refund()]))
 }
 
 #[tokio::main]
@@ -62,16 +62,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // `AGENTS_STATE_KEY` is set, so a tampered file is rejected on load.
         let store = FileRunStateStore::from_env(&dir)?;
         let result = Runner::run(
-            &new_agent(vec![ModelStep::from(ItemHelpers::function_tool_call(
-                "refund",
-                r#"{"order":"A-1001"}"#,
-                "call-1",
-            ))]),
+            &new_agent()?,
             "Please refund order A-1001.",
             RunOptions::new(),
         )
         .await?;
-        assert!(result.is_interrupted(), "the refund must wait for approval");
+        if !result.is_interrupted() {
+            return Err("the model did not ask for the refund, so there is nothing to park".into());
+        }
 
         for call in &result.interruptions {
             print::tool_request(&call.tool_name, Some(&call.call_id), &call.arguments);
@@ -108,14 +106,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         state.approve(&call, false);
     }
 
-    let result = Runner::run_state(
-        &new_agent(vec![ModelStep::from(ItemHelpers::text_message(
-            "Order A-1001 has been refunded.",
-        ))]),
-        state,
-        RunOptions::new(),
-    )
-    .await?;
+    let result = Runner::run_state(&new_agent()?, state, RunOptions::new()).await?;
 
     // Delete once resumed, so the same approval cannot be replayed.
     store.delete(KEY).await?;

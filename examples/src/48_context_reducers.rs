@@ -1,4 +1,4 @@
-//! Context reducers: build a strategy from small parts (Rust-only, offline)
+//! Context reducers: build a strategy from small parts (Rust-only)
 //!
 //! A `ContextReducer` turns a history into a shorter one and reports what it did. The ready-made
 //! ones fall into three families, and `ChainReducer` runs any mix of them in order:
@@ -17,18 +17,23 @@
 //! * `CompactingSession::with_reducer(store, reducer)`: rewrites the stored history once it
 //!   passes a trigger.
 //!
-//! This example needs no key: the history is made up and the summarizer is a stub.
+//! The history is made up; the summarizer is a `ModelSummarizer`, so the two summarizing cases
+//! each make one real model call.
+//!
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example context_reducers
 //! ```
 
+mod common;
+
 use std::sync::Arc;
 
 use opai_agents::{
-    async_trait, default_token_counter, reducer_filter, AgentsError, ChainReducer, ContextReducer,
-    DropExchanges, ExchangeSelector, HeadTail, InMemorySession, ReduceInput, ReduceReport,
-    SelectionView, Session, Summarize, Summarizer, ToolOutputTrimmer,
+    default_token_counter, reducer_filter, AgentsError, ChainReducer, ContextReducer,
+    DropExchanges, ExchangeSelector, HeadTail, InMemorySession, ModelSummarizer, ReduceInput,
+    ReduceReport, SelectionView, Session, Summarize, ToolOutputTrimmer,
 };
 use serde_json::{json, Value};
 
@@ -63,20 +68,6 @@ impl ExchangeSelector for KeepSmallOnes {
         (0..view.exchanges.len())
             .filter(|&i| view.costs[i] <= self.max_tokens)
             .collect()
-    }
-}
-
-/// Stands in for `ModelSummarizer`, which would ask a model to write the notes.
-struct StubSummarizer;
-
-#[async_trait]
-impl Summarizer for StubSummarizer {
-    async fn summarize(
-        &self,
-        _previous: Option<&str>,
-        items: &[Value],
-    ) -> Result<String, AgentsError> {
-        Ok(format!("{} earlier items were condensed.", items.len()))
     }
 }
 
@@ -122,9 +113,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         &items,
     )
     .await?;
+    let summarizer = Arc::new(ModelSummarizer::new(common::model()?));
     run(
         "summarize",
-        &Summarize::new(Arc::new(StubSummarizer)).keep_recent_exchanges(2),
+        &Summarize::new(summarizer.clone()).keep_recent_exchanges(2),
         &items,
     )
     .await?;
@@ -133,7 +125,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let chain = ChainReducer::new(vec![
         Arc::new(ToolOutputTrimmer::new()),
         Arc::new(HeadTail::new(1, 3)),
-        Arc::new(Summarize::new(Arc::new(StubSummarizer)).keep_recent_exchanges(2)),
+        Arc::new(Summarize::new(summarizer).keep_recent_exchanges(2)),
     ]);
     println!();
     run("chain of all three", &chain, &items).await?;

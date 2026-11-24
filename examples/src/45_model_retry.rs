@@ -13,26 +13,52 @@
 //! A retried attempt counts as a request in `result.usage` (with zero tokens), so a flaky
 //! provider shows up in the numbers.
 //!
-//! The model is scripted to fail in specific ways, so each case is repeatable and needs no key:
+//! A real provider rarely fails on demand, so the real model is wrapped in `Flaky`, which raises
+//! the errors listed for a case before it lets a call through. Each case is therefore repeatable:
 //!
-//! 1. A 429 with a `retry-after-ms` header, then a dropped connection, then success.
+//! 1. A 429 with a `retry-after-ms` header, then a dropped connection, then a real answer.
 //! 2. A 400 (a bad request): the policy does not match, so the run fails at once.
 //! 3. A dropped connection that never recovers: retries run out and the error comes back.
+//!
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example model_retry
 //! ```
 
-use std::collections::BTreeMap;
-use std::sync::Arc;
+mod common;
+
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
+use async_trait::async_trait;
 use opai_agents::{
-    retry_policies, Agent, ModelConnectionError, ModelError, ModelRetryBackoffSettings,
-    ModelRetrySettings, ModelSettings, ModelStatusError, RunOptions, Runner,
+    retry_policies, Agent, Model, ModelConnectionError, ModelError, ModelRequest, ModelResponse,
+    ModelRetryBackoffSettings, ModelRetrySettings, ModelSettings, ModelStatusError, RunOptions,
+    Runner,
 };
 use serde_json::json;
+
+/// Raises the queued errors first, one per call, then passes calls to the real model.
+struct Flaky {
+    inner: Arc<dyn Model>,
+    failures: Mutex<VecDeque<ModelError>>,
+    attempts: AtomicUsize,
+}
+
+#[async_trait]
+impl Model for Flaky {
+    async fn get_response(&self, request: ModelRequest<'_>) -> Result<ModelResponse, ModelError> {
+        self.attempts.fetch_add(1, Ordering::SeqCst);
+        let failure = self.failures.lock().expect("failures").pop_front();
+        match failure {
+            Some(error) => Err(error),
+            None => self.inner.get_response(request).await,
+        }
+    }
+}
 
 // The two helpers below build the errors a provider would raise, so the scenarios are
 // repeatable. Retry decisions look at exactly these fields: the status code, the headers
@@ -80,18 +106,25 @@ fn settings() -> ModelSettings {
     }
 }
 
-async fn scenario(title: &str, steps: Vec<ModelStep>) {
+async fn scenario(
+    title: &str,
+    failures: Vec<ModelError>,
+) -> Result<(), Box<dyn std::error::Error>> {
     println!("\n== {title}");
-    let model = Arc::new(ScriptedModel::new(steps));
+    let model = Arc::new(Flaky {
+        inner: common::model()?,
+        failures: Mutex::new(failures.into()),
+        attempts: AtomicUsize::new(0),
+    });
     let agent = Agent::new("Assistant")
-        .model(Arc::clone(&model) as Arc<dyn opai_agents::Model>)
+        .model(Arc::clone(&model) as Arc<dyn Model>)
         .model_settings(settings());
 
     let started = Instant::now();
     let outcome = Runner::run(&agent, "Hello!", RunOptions::new()).await;
     let elapsed = started.elapsed();
 
-    println!("model calls : {}", model.calls().len());
+    println!("model calls : {}", model.attempts.load(Ordering::SeqCst));
     match outcome {
         Ok(result) => {
             println!(
@@ -103,34 +136,29 @@ async fn scenario(title: &str, steps: Vec<ModelStep>) {
         Err(error) => println!("failed with : {error}"),
     }
     println!("took        : {} ms", elapsed.as_millis());
+    Ok(())
 }
 
 #[tokio::main]
-async fn main() {
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
     scenario(
         "429 (asks to wait 300 ms), dropped connection, then success",
         vec![
-            ModelStep::raise_model_error(status(429, &[("retry-after-ms", "300")])),
-            ModelStep::raise_model_error(dropped_connection()),
-            ModelStep::from(ItemHelpers::text_message("Hello! (third attempt)")),
+            status(429, &[("retry-after-ms", "300")]),
+            dropped_connection(),
         ],
     )
-    .await;
+    .await?;
 
     scenario(
         "400 bad request: not in the policy, so no retry",
-        vec![
-            ModelStep::raise_model_error(status(400, &[])),
-            ModelStep::from(ItemHelpers::text_message("never reached")),
-        ],
+        vec![status(400, &[])],
     )
-    .await;
+    .await?;
 
     scenario(
         "the connection never recovers: 3 retries, then the error",
-        (0..4)
-            .map(|_| ModelStep::raise_model_error(dropped_connection()))
-            .collect(),
+        (0..4).map(|_| dropped_connection()).collect(),
     )
-    .await;
+    .await
 }

@@ -11,16 +11,20 @@
 //!   `None`, or `Function(name)` to force one tool. By default it is reset after the first tool
 //!   turn (`reset_tool_choice`), because a forced tool would otherwise be called again forever.
 //!
-//! The model is scripted so that each case is repeatable and the number of model calls can be
-//! counted; no key is needed.
+//! Each case prints how many model calls it took, which is the visible effect of the setting.
+//!
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example tool_use_behavior
 //! ```
 
+mod common;
+
+use common::spy::Spy;
+
 use std::sync::Arc;
 
-use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{
     function_tool, Agent, Model, ModelSettings, RunOptions, Runner, ToolChoice, ToolUseBehavior,
     ToolsToFinalOutputResult,
@@ -38,61 +42,58 @@ async fn submit_answer() -> String {
     "42".to_string()
 }
 
-/// An agent with two tools, whose model follows `steps`.
-fn agent(steps: Vec<ModelStep>) -> (Agent, Arc<ScriptedModel>) {
-    let model = Arc::new(ScriptedModel::new(steps));
+/// An agent with two tools, and the spy that counts its model calls.
+fn agent(instructions: &str) -> Result<(Agent, Arc<Spy>), Box<dyn std::error::Error>> {
+    let spy = Spy::new(common::model()?);
     let agent = Agent::new("Assistant")
-        .model(Arc::clone(&model) as Arc<dyn Model>)
+        .instructions(instructions)
+        .model(Arc::clone(&spy) as Arc<dyn Model>)
         .tools(vec![lookup(), submit_answer()]);
-    (agent, model)
+    Ok((agent, spy))
 }
 
-fn call(name: &str, id: &str) -> ModelStep {
-    ModelStep::from(ItemHelpers::function_tool_call(name, "{}", id))
-}
-
-fn text(message: &str) -> ModelStep {
-    ModelStep::from(ItemHelpers::text_message(message))
-}
-
-async fn report(title: &str, agent: &Agent, model: &ScriptedModel) {
-    let result = Runner::run(agent, "Where is my order?", RunOptions::new())
-        .await
-        .expect("run");
+async fn report(title: &str, agent: &Agent, spy: &Spy) {
+    let outcome = Runner::run(agent, "Where is my order?", RunOptions::new()).await;
     println!("{title}");
-    println!("  model calls : {}", model.calls().len());
-    println!("  final output: {}", result.final_output);
+    println!("  model calls : {}", spy.calls().len());
+    match outcome {
+        Ok(result) => println!("  final output: {}", result.final_output),
+        Err(error) => println!("  run failed  : {error}"),
+    }
 }
 
 #[tokio::main]
-async fn main() {
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let lookup_first = "Call lookup once to find the order status, then answer.";
+
     println!("-- ToolUseBehavior --\n");
 
-    let (a, m) = agent(vec![call("lookup", "c1"), text("Your order has shipped.")]);
-    report("RunLlmAgain (default): the model writes the answer", &a, &m).await;
+    let (a, spy) = agent(lookup_first)?;
+    report(
+        "RunLlmAgain (default): the model writes the answer",
+        &a,
+        &spy,
+    )
+    .await;
 
-    let (a, m) = agent(vec![call("lookup", "c1"), text("never needed")]);
+    let (a, spy) = agent(lookup_first)?;
     // `tool_use_behavior` is a property of the agent: it decides what the runner does with a
     // tool result before asking the model again.
     let a = a.tool_use_behavior(ToolUseBehavior::StopOnFirstTool);
-    report("StopOnFirstTool: the tool's result is the answer", &a, &m).await;
+    report("StopOnFirstTool: the tool's result is the answer", &a, &spy).await;
 
-    let (a, m) = agent(vec![
-        call("lookup", "c1"),
-        call("submit_answer", "c2"),
-        text("never needed"),
-    ]);
+    let (a, spy) = agent("Call lookup, then call submit_answer to finish.")?;
     let a = a.tool_use_behavior(ToolUseBehavior::StopAtTools {
         stop_at_tool_names: vec!["submit_answer".into()],
     });
     report(
         "StopAtTools [submit_answer]: `lookup` goes back to the model, `submit_answer` ends the run",
         &a,
-        &m,
+        &spy,
     )
     .await;
 
-    let (a, m) = agent(vec![call("lookup", "c1"), text("never needed")]);
+    let (a, spy) = agent(lookup_first)?;
     // `Custom` sees every tool result of the turn and returns either a final output (stop) or
     // `run_llm_again` (go back to the model). Use it when only some results should end the run.
     let a = a.tool_use_behavior(ToolUseBehavior::Custom(Arc::new(
@@ -107,7 +108,7 @@ async fn main() {
     report(
         "Custom: end only when a result says `shipped`, with an answer you build",
         &a,
-        &m,
+        &spy,
     )
     .await;
 
@@ -119,33 +120,23 @@ async fn main() {
         ..Default::default()
     };
 
-    let (a, m) = agent(vec![call("lookup", "c1"), text("Your order has shipped.")]);
-    let a = a.model_settings(forced.clone());
-    Runner::run(&a, "Where is my order?", RunOptions::new())
-        .await
-        .expect("run");
-    println!("forced `lookup`, reset_tool_choice = true (default)");
-    for (i, c) in m.calls().iter().enumerate() {
-        println!(
-            "  call {}: tool_choice = {:?}",
-            i + 1,
-            c.model_settings.tool_choice
-        );
+    for reset in [true, false] {
+        let (mut a, spy) = agent(lookup_first)?;
+        a = a.model_settings(forced.clone());
+        a.reset_tool_choice = reset;
+        // A forced tool never lets the model answer, so cap the turns instead of looping.
+        let outcome = Runner::run(&a, "Where is my order?", RunOptions::new().max_turns(3)).await;
+        println!("forced `lookup`, reset_tool_choice = {reset}");
+        for (i, call) in spy.calls().iter().enumerate() {
+            println!(
+                "  call {}: tool_choice = {:?}",
+                i + 1,
+                call.settings.tool_choice
+            );
+        }
+        if let Err(error) = outcome {
+            println!("  run failed: {error}");
+        }
     }
-
-    let (mut a, m) = agent(vec![call("lookup", "c1"), text("Your order has shipped.")]);
-    a = a.model_settings(forced);
-    a.reset_tool_choice = false;
-    Runner::run(&a, "Where is my order?", RunOptions::new())
-        .await
-        .expect("run");
-    println!("forced `lookup`, reset_tool_choice = false");
-    for (i, c) in m.calls().iter().enumerate() {
-        println!(
-            "  call {}: tool_choice = {:?}",
-            i + 1,
-            c.model_settings.tool_choice
-        );
-    }
-    println!("  (a real model would be forced to call `lookup` on every turn and never answer)");
+    Ok(())
 }

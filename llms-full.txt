@@ -150,7 +150,7 @@ published version.
 
 ## Examples
 
-Numbered by topic. Most examples call a live OpenAI-compatible API. These run offline on a scripted model and need no key: `run_state_store`, `model_middleware`, `builtin_tools`, `providers`, `model_retry`, `handoff_advanced`, `tool_use_behavior`, `dynamic_instructions`, `extensions`, `strict_schema`; `session_resume` and `multi_session` fall back to the offline model.
+Numbered by topic. Every example that talks to a model calls a live OpenAI-compatible API (`OPENAI_API_KEY`, `OPENAI_MODEL`, optional `OPENAI_BASE_URL`); nothing is scripted or answered offline. `strict_schema` makes no model call.
 
 Required env: `OPENAI_API_KEY`, `OPENAI_MODEL`.  
 Optional: `OPENAI_BASE_URL`, `OPENAI_API` (`chat_completions` | `responses`).
@@ -217,11 +217,11 @@ Ordered like the web demo's capability checklist, one knowledge point per exampl
 | 42 | `console` | Output and observability | Live console: spans and the conversation, in a browser (Rust-only) |
 | 43 | `cancel` | Run control | `RunResultStreaming::cancel` |
 | 44 | `settings` | Run control | `ModelSettings` temperature + retry, `max_turns` |
-| 45 | `model_retry` | Run control | `ModelRetrySettings`: policies, backoff and `retry-after` (offline) |
+| 45 | `model_retry` | Run control | `ModelRetrySettings`: policies, backoff and `retry-after` (a wrapper injects the failures) |
 | 46 | `reasoning` | Run control | Typed `Reasoning` effort/summary for either API |
 | 47 | `providers` | Run control | `ProviderRegistry`: route model names to several providers (Rust-only) |
-| 49 | `long_term_memory` | Conversation and memory | `OffloadToolOutputs` with the `read_offloaded` tool, and `FactMemorySession` + `FactRecall` (offline, Rust-only) |
-| 48 | `context_reducers` | Conversation and memory | `ContextReducer`: rewrite, drop and summarize strategies, `ChainReducer`, your own `ExchangeSelector` (offline, Rust-only) |
+| 49 | `long_term_memory` | Conversation and memory | `OffloadToolOutputs` with the `read_offloaded` tool, and `FactMemorySession` + `FactRecall` (Rust-only) |
+| 48 | `context_reducers` | Conversation and memory | `ContextReducer`: rewrite, drop and summarize strategies, `ChainReducer`, your own `ExchangeSelector` (Rust-only) |
 | 50 | `tool_middleware` | Tools | `ToolMiddleware`: wrap, rewrite or short-circuit a tool call (Rust-only) |
 | 51 | `tool_policy` | Tools | `#[derive(ToolMeta)]` annotations: argument constraints, per-call approval, custom failure text (Rust-only) |
 
@@ -377,7 +377,7 @@ let session = CompactingSession::new(
 .shared();
 ```
 
-See the `context_reducers` example for the pieces side by side (no key needed).
+See the `context_reducers` example for the pieces side by side.
 
 ### Keeping things outside the prompt
 

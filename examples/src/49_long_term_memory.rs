@@ -1,5 +1,5 @@
 //! Moving context out of the conversation: offloaded tool outputs and long-term facts
-//! (Rust-only, offline)
+//! (Rust-only)
 //!
 //! Two ways to keep something without keeping it in the prompt:
 //!
@@ -13,8 +13,9 @@
 //!   calls, in any conversation of the same scope (here a user id). Tool output is never a source.
 //!   `FactMemory` lists, forgets and clears facts, so the user can see and delete what is kept.
 //!
-//! The models are scripted, so no key is needed. In a real program the extractor is
-//! `ModelFactExtractor::new(model)`, which costs one model call per save.
+//! The extractor is `ModelFactExtractor::new(model)`, which costs one model call per save.
+//!
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example long_term_memory
@@ -23,14 +24,14 @@
 mod common;
 
 use common::print;
+use common::spy::Spy;
 
 use std::sync::Arc;
 
-use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{
-    offload_capability, reference_for, Agent, CompactingSession, FactMemory, FactMemorySession,
-    FactRecall, InMemoryBlobStore, InMemoryFactStore, InMemorySession, ModelFactExtractor,
-    ModelOptions, OffloadToolOutputs, RunOptions, Runner, Session,
+    offload_capability, Agent, CompactingSession, FactMemory, FactMemorySession, FactRecall,
+    InMemoryBlobStore, InMemoryFactStore, InMemorySession, Model, ModelFactExtractor, ModelOptions,
+    OffloadToolOutputs, RunOptions, Runner, Session,
 };
 use serde_json::json;
 
@@ -75,62 +76,29 @@ async fn offloading() -> Result<(), Box<dyn std::error::Error>> {
         note.lines().take(2).collect::<Vec<_>>().join("\n")
     );
 
-    // The model reads the part it needs. The offset points at the line with the error.
-    let offset = log.find("ERROR").unwrap_or(0);
-    let args = json!({"ref": reference_for(&log), "offset": offset, "length": 40}).to_string();
-    let model = Arc::new(ScriptedModel::new([
-        ModelStep::from(ItemHelpers::function_tool_call(
-            "read_offloaded",
-            &args,
-            "r1",
-        )),
-        ModelStep::from(ItemHelpers::text_message(
-            "The log says: error code 42 in billing.",
-        )),
-    ]));
+    // The model reads the part it needs: the history holds a preview and a reference, and
+    // `read_offloaded` takes that reference with an offset and a length.
     let agent = Agent::new("Assistant")
-        .model(model.clone())
+        .instructions(
+            "When an old tool output was offloaded, use read_offloaded to read the part you need.",
+        )
+        .model(common::model()?)
         .capability(offload_capability(blobs, "chat-1"));
     let result = Runner::run(
         &agent,
-        "what was the error?",
+        "what was the error in the log?",
         RunOptions::new().session(session),
     )
     .await?;
-    print::note(&format!(
-        "tool result the model saw: {}",
-        tool_result(&model)
-    ));
-    print::run_result(&result);
+    print::run_items(&result);
     Ok(())
-}
-
-fn tool_result(model: &ScriptedModel) -> String {
-    model.calls()[1]
-        .input
-        .as_array()
-        .and_then(|items| {
-            items
-                .iter()
-                .rev()
-                .find(|i| i["type"] == "function_call_output")
-        })
-        .and_then(|item| item["output"].as_str())
-        .unwrap_or_default()
-        .to_string()
 }
 
 async fn long_term_facts() -> Result<(), Box<dyn std::error::Error>> {
     println!("== long-term facts ==");
-    // The extractor model is scripted to answer what a real one would, as JSON.
-    let extractor_model = Arc::new(ScriptedModel::new([ModelStep::from(
-        ItemHelpers::text_message(
-            r#"{"add": ["Prefers answers in Chinese", "Works on a Rust project"]}"#,
-        ),
-    )]));
     let memory = FactMemory::new(
         InMemoryFactStore::shared(),
-        Arc::new(ModelFactExtractor::new(extractor_model)),
+        Arc::new(ModelFactExtractor::new(common::model()?)),
         "user-1", // the scope: one person's facts, kept apart from everyone else's
     )
     .shared();
@@ -142,12 +110,9 @@ async fn long_term_facts() -> Result<(), Box<dyn std::error::Error>> {
     };
 
     // Conversation one: the user says something worth keeping. The save triggers extraction.
-    let model = Arc::new(ScriptedModel::new([ModelStep::from(
-        ItemHelpers::text_message("Understood."),
-    )]));
     let agent = Agent::new("Assistant")
         .instructions("Be helpful.")
-        .model(model);
+        .model(common::model()?);
     let first: Arc<dyn Session> =
         FactMemorySession::new(InMemorySession::shared("chat-1"), memory.clone()).shared();
     Runner::run(
@@ -162,22 +127,15 @@ async fn long_term_facts() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // Conversation two, a different session: the facts are in the instructions.
-    let model = Arc::new(ScriptedModel::new([ModelStep::from(
-        ItemHelpers::text_message("好的"),
-    )]));
+    let spy = Spy::new(common::model()?);
     let agent = Agent::new("Assistant")
         .instructions("Be helpful.")
-        .model(model.clone());
+        .model(Arc::clone(&spy) as Arc<dyn Model>);
     let second: Arc<dyn Session> = InMemorySession::shared("chat-2");
-    Runner::run(&agent, "How do I read a file?", with_recall(second)).await?;
+    let result = Runner::run(&agent, "How do I read a file?", with_recall(second)).await?;
     println!("\ninstructions of the model call in the new conversation:");
-    println!(
-        "{}",
-        model.calls()[0]
-            .system_instructions
-            .clone()
-            .unwrap_or_default()
-    );
+    println!("{}", spy.calls()[0].instructions);
+    print::run_result(&result);
 
     // The user can delete what is kept.
     memory.forget_all().await?;

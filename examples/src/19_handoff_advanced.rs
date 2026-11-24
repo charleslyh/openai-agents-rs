@@ -12,20 +12,24 @@
 //!   run context. A disabled handoff is not in the model's tool list at all, so it cannot be
 //!   chosen by mistake or by prompt injection.
 //!
-//! The models are scripted, so the example needs no key and prints exactly what each side
-//! received:
+//! The example prints exactly what each side received:
 //!
 //! 1. A customer on the `free` plan asks for a refund. Triage hands off to Refunds with a reason;
 //!    the filter keeps only the customer's own messages for Refunds.
 //! 2. The same Triage on the `enterprise` plan is offered one more handoff (to Legal).
 //!
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
+//!
 //! ```bash
 //! cargo run -p opai-agents-examples --example handoff_advanced
 //! ```
 
+mod common;
+
+use common::spy::Spy;
+
 use std::sync::{Arc, Mutex};
 
-use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{handoff, handoff_input_filter, Agent, Model, RunOptions, Runner, ToolEnabled};
 use serde_json::{json, Value};
 
@@ -36,22 +40,22 @@ struct Customer {
 
 struct Scene {
     triage: Agent,
-    triage_model: Arc<ScriptedModel>,
-    refunds_model: Arc<ScriptedModel>,
+    triage_model: Arc<Spy>,
+    refunds_model: Arc<Spy>,
     reasons: Arc<Mutex<Vec<Value>>>,
 }
 
-fn scene(triage_steps: Vec<ModelStep>) -> Scene {
-    let refunds_model = Arc::new(ScriptedModel::new([ModelStep::from(
-        ItemHelpers::text_message("Refund issued."),
-    )]));
+fn scene() -> Result<Scene, Box<dyn std::error::Error>> {
+    let refunds_model = Spy::new(common::model()?);
     let refunds = Agent::new("Refunds")
+        .instructions("Issue the refund the customer asks for and confirm it briefly.")
         .handoff_description("Issues refunds.")
         .model(Arc::clone(&refunds_model) as Arc<dyn Model>);
 
     let legal = Agent::new("Legal")
+        .instructions("Answer questions about contracts and disputes briefly.")
         .handoff_description("Handles contracts and disputes.")
-        .model(Arc::new(ScriptedModel::new([])));
+        .model(common::model()?);
 
     let reasons = Arc::new(Mutex::new(Vec::new()));
     let sink = Arc::clone(&reasons);
@@ -88,28 +92,26 @@ fn scene(triage_steps: Vec<ModelStep>) -> Scene {
             .is_some_and(|c| c.plan == "enterprise")
     }));
 
-    let triage_model = Arc::new(ScriptedModel::new(triage_steps));
+    let triage_model = Spy::new(common::model()?);
     let triage = Agent::new("Triage")
-        .instructions("Route the customer to the right team.")
+        .instructions(
+            "Route the customer to the right team by handing off, and say why you are doing it.",
+        )
         .model(Arc::clone(&triage_model) as Arc<dyn Model>)
         // Handoffs built with `handoff(..)` and plain agents can be mixed here.
         .handoffs(vec![to_refunds, to_legal]);
-    Scene {
+    Ok(Scene {
         triage,
         triage_model,
         refunds_model,
         reasons,
-    }
+    })
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // ---- 1. Free plan: one handoff offered, a reason captured, history filtered. ----
-    let free = scene(vec![ModelStep::from(ItemHelpers::function_tool_call(
-        "escalate_to_refunds",
-        r#"{"reason":"charged twice for the same order"}"#,
-        "h1",
-    ))]);
+    let free = scene()?;
     let result = Runner::run(
         &free.triage,
         "I was charged twice for order A-1001.",
@@ -121,7 +123,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("== free plan");
     println!(
         "tools offered to the model : {:?}",
-        free.triage_model.first_call().unwrap().tool_names
+        free.triage_model.calls()[0].tools
     );
     println!(
         "reason given for handoff   : {:?}",
@@ -139,11 +141,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     println!(
         "what Refunds received      : {}",
-        free.refunds_model.first_call().unwrap().input
+        free.refunds_model
+            .calls()
+            .first()
+            .map_or("(the model did not hand off)".to_string(), |c| c
+                .input
+                .to_string())
     );
 
     // ---- 2. Enterprise plan: the same agent, one more handoff available. ----
-    let enterprise = scene(vec![ModelStep::from(ItemHelpers::text_message("Noted."))]);
+    let enterprise = scene()?;
     Runner::run(
         &enterprise.triage,
         "We need to review our contract.",
@@ -153,7 +160,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("\n== enterprise plan");
     println!(
         "tools offered to the model : {:?}",
-        enterprise.triage_model.first_call().unwrap().tool_names
+        enterprise.triage_model.calls()[0].tools
     );
     Ok(())
 }

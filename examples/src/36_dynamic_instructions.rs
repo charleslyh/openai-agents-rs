@@ -9,16 +9,20 @@
 //! prompt text built from it. Keep secrets out of the prompt text for the same reason you would
 //! keep them out of a log: whatever the function returns is sent to the provider.
 //!
-//! The model is scripted so the example needs no key and can print the exact system prompt each
-//! run sent.
+//! The example prints the exact system prompt each run sent, next to the model's reply.
+//!
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example dynamic_instructions
 //! ```
 
+mod common;
+
+use common::spy::Spy;
+
 use std::sync::Arc;
 
-use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{Agent, Model, RunOptions, Runner};
 
 /// What the service knows about the caller.
@@ -69,26 +73,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         None,
     ];
 
-    // One agent definition per user here only because the scripted model records one run each;
-    // in a service you would build `support_agent` once and vary just the `RunOptions`.
-    for user in users {
-        let model = Arc::new(ScriptedModel::new([ModelStep::from(
-            ItemHelpers::text_message("(reply)"),
-        )]));
-        let agent = support_agent(Arc::clone(&model) as Arc<dyn Model>);
+    // One agent serves every user; only the `RunOptions` differ.
+    let spy = Spy::new(common::model()?);
+    let agent = support_agent(Arc::clone(&spy) as Arc<dyn Model>);
+
+    for (i, user) in users.into_iter().enumerate() {
         let mut options = RunOptions::new();
         let label = user.as_ref().map_or("no user", |u| u.name);
         if let Some(user) = user {
             options = options.context(user);
         }
-        Runner::run(&agent, "I need help.", options).await?;
+        let result = Runner::run(&agent, "I need help.", options).await?;
         println!(
-            "[{label}]\n  system prompt: {}\n",
-            model
-                .first_call()
-                .unwrap()
-                .system_instructions
-                .unwrap_or_default()
+            "[{label}]\n  system prompt: {}\n  reply        : {}\n",
+            spy.calls()[i].instructions,
+            result.final_output_as_str().unwrap_or_default()
         );
     }
     Ok(())

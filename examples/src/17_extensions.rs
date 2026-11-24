@@ -13,18 +13,22 @@
 //!   error naming the agent, the tool and the type, not a surprise in the middle of a
 //!   conversation and not a billed model call.
 //!
-//! The example runs the same agent twice, once without the dependency and once with it. The model
-//! is scripted, so no key is needed, and the number of model calls shows that the first run never
-//! reached the model.
+//! The example runs the same agent twice, once without the dependency and once with it. The number
+//! of model calls shows that the first run never reached the model.
+//!
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example extensions
 //! ```
 
+mod common;
+
+use common::spy::Spy;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{Agent, FunctionTool, Model, RunOptions, Runner};
 use serde_json::json;
 
@@ -57,24 +61,22 @@ fn order_status_tool() -> FunctionTool {
     .require::<Orders>()
 }
 
-fn agent() -> (Agent, Arc<ScriptedModel>) {
-    let model = Arc::new(ScriptedModel::new([
-        ModelStep::from(ItemHelpers::function_tool_call("order_status", "{}", "c1")),
-        ModelStep::from(ItemHelpers::text_message("Your order has shipped.")),
-    ]));
+fn agent() -> Result<(Agent, Arc<Spy>), Box<dyn std::error::Error>> {
+    let spy = Spy::new(common::model()?);
     let agent = Agent::new("Support")
-        .model(Arc::clone(&model) as Arc<dyn Model>)
+        .instructions("Use order_status to answer where the customer's order is.")
+        .model(Arc::clone(&spy) as Arc<dyn Model>)
         .tools(vec![order_status_tool()]);
-    (agent, model)
+    Ok((agent, spy))
 }
 
 #[tokio::main]
-async fn main() {
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // ---- Without the dependency: the run is refused before any model call. ----
-    let (agent_without, model) = agent();
+    let (agent_without, spy) = agent()?;
     let outcome = Runner::run(&agent_without, "Where is my order?", RunOptions::new()).await;
     println!("without `Orders`:");
-    println!("  model calls: {}", model.calls().len());
+    println!("  model calls: {}", spy.calls().len());
     println!(
         "  result     : {}",
         outcome
@@ -85,20 +87,19 @@ async fn main() {
     // ---- With it: one value per type, added with `.with`. ----
     // `RunOptions::with` is where the application supplies its dependencies, per run. A server
     // would build these from the request (the user, a database handle) and keep the agent shared.
-    let (agent_with, model) = agent();
+    let (agent_with, spy) = agent()?;
     let options = RunOptions::new()
         .with(Orders(HashMap::from([
             ("u-7", "shipped"),
             ("u-8", "processing"),
         ])))
         .with(CallerId("u-7"));
-    let result = Runner::run(&agent_with, "Where is my order?", options)
-        .await
-        .expect("run");
+    let result = Runner::run(&agent_with, "Where is my order?", options).await?;
     println!("\nwith `Orders` and `CallerId`:");
-    println!("  model calls: {}", model.calls().len());
+    println!("  model calls: {}", spy.calls().len());
     println!(
         "  answer     : {}",
         result.final_output_as_str().unwrap_or_default()
     );
+    Ok(())
 }

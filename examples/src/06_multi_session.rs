@@ -15,8 +15,7 @@
 //! cargo run -p opai-agents-examples --example multi_session
 //! ```
 //!
-//! Without `OPENAI_API_KEY` the offline model gives fixed replies; the stored histories and item
-//! counts still show the isolation. Use a real key to see only the surviving session answer.
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 
 mod common;
 
