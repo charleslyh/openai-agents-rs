@@ -33,6 +33,27 @@ use std::sync::Arc;
 
 use opai_agents::{Session, SqliteSession};
 
+/// One user of the shared database: `name` is the session id, `colour` is what it remembers.
+struct User {
+    name: &'static str,
+    colour: &'static str,
+}
+
+const USERS: [User; 3] = [
+    User {
+        name: "alice",
+        colour: "teal",
+    },
+    User {
+        name: "bob",
+        colour: "orange",
+    },
+    User {
+        name: "carol",
+        colour: "green",
+    },
+];
+
 /// What a request handler does per user: open that user's session in the shared database.
 fn session_for(path: &str, user: &str) -> Result<Arc<dyn Session>, Box<dyn std::error::Error>> {
     Ok(SqliteSession::open(user, path)?.shared())
@@ -43,37 +64,36 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = std::env::var("DB_PATH").unwrap_or_else(|_| "/tmp/agents-multi-session.db".into());
     print::note(&format!("one database: {path}"));
 
-    let users = [("alice", "teal"), ("bob", "orange"), ("carol", "green")];
-    for (user, _) in users {
-        session_for(&path, user)?.clear_session().await?;
+    for user in USERS {
+        session_for(&path, user.name)?.clear_session().await?;
     }
 
     // ---- 1 and 2. Interleaved runs: each user, then each user again. ----
     print::note("interleaved sessions");
-    for (user, colour) in users {
-        let session = session_for(&path, user)?;
-        let message = format!("I am {user}. My favourite colour is {colour}.");
-        print::note(user);
+    for User { name, colour } in USERS {
+        let session = session_for(&path, name)?;
+        let message = format!("I am {name}. My favourite colour is {colour}.");
+        print::note(name);
         common::chat::ask(&session, &message).await?;
     }
-    for (user, _) in users {
-        let session = session_for(&path, user)?;
-        print::note(user);
+    for user in USERS {
+        let session = session_for(&path, user.name)?;
+        print::note(user.name);
         common::chat::ask(&session, "What is my favourite colour?").await?;
     }
 
     print::note("what each session holds (only its own messages)");
-    for (user, _) in users {
-        print::history(&session_for(&path, user)?, user).await?;
+    for user in USERS {
+        print::history(&session_for(&path, user.name)?, user.name).await?;
     }
 
     // ---- 3. Independent lifecycle. ----
     print::note("clear bob's session; the others are untouched");
     session_for(&path, "bob")?.clear_session().await?;
     let mut lines = Vec::new();
-    for (user, _) in users {
-        let items = session_for(&path, user)?.get_items(None).await?.len();
-        lines.push(format!("{user}: {items} stored items"));
+    for user in USERS {
+        let items = session_for(&path, user.name)?.get_items(None).await?.len();
+        lines.push(format!("{}: {items} stored items", user.name));
     }
     print::note(&lines.join("\n"));
 
