@@ -57,12 +57,12 @@ fn flaky_inventory() -> FunctionTool {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Ops")
         // Recovery is the model's job, so the instructions say how to react to a failure.
-        .instructions("Use flaky_inventory. If it fails, retry the call once.")
         .model(common::model()?)
         .tools(vec![flaky_inventory()]);
 
     let input = "Check warehouse inventory for widget A.";
     print::user(input);
+
     let result = Runner::run(&agent, input, RunOptions::default()).await?;
     print::run_items(&result);
     Ok(())
