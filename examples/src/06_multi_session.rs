@@ -64,43 +64,67 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = std::env::var("DB_PATH").unwrap_or_else(|_| "/tmp/agents-multi-session.db".into());
     print::note(&format!("one database: {path}"));
 
-    for user in USERS {
-        session_for(&path, user.name)?.clear_session().await?;
-    }
+    clear_sessions(&path).await?;
+    run_interleaved(&path).await?;
+    show_histories(&path).await?;
+    clear_one_session(&path).await?;
+    reopen_survivors(&path).await?;
 
-    // ---- 1 and 2. Interleaved runs: each user, then each user again. ----
+    Ok(())
+}
+
+/// Start from empty histories so an earlier invocation cannot leak into this one.
+async fn clear_sessions(path: &str) -> Result<(), Box<dyn std::error::Error>> {
+    for user in USERS {
+        session_for(path, user.name)?.clear_session().await?;
+    }
+    Ok(())
+}
+
+/// Steps 1-2: tell each user its colour, then ask each one again in a second pass.
+async fn run_interleaved(path: &str) -> Result<(), Box<dyn std::error::Error>> {
     print::note("interleaved sessions");
     for User { name, colour } in USERS {
-        let session = session_for(&path, name)?;
+        let session = session_for(path, name)?;
         let message = format!("I am {name}. My favourite colour is {colour}.");
         print::note(name);
         common::chat::ask(&session, &message).await?;
     }
     for user in USERS {
-        let session = session_for(&path, user.name)?;
+        let session = session_for(path, user.name)?;
         print::note(user.name);
         common::chat::ask(&session, "What is my favourite colour?").await?;
     }
+    Ok(())
+}
 
+/// Step 2 proof: print each stored history to show that no messages crossed over.
+async fn show_histories(path: &str) -> Result<(), Box<dyn std::error::Error>> {
     print::note("what each session holds (only its own messages)");
     for user in USERS {
-        print::history(&session_for(&path, user.name)?, user.name).await?;
+        print::history(&session_for(path, user.name)?, user.name).await?;
     }
+    Ok(())
+}
 
-    // ---- 3. Independent lifecycle. ----
+/// Step 3: clearing one id leaves the other ids' stored items untouched.
+async fn clear_one_session(path: &str) -> Result<(), Box<dyn std::error::Error>> {
     print::note("clear bob's session; the others are untouched");
-    session_for(&path, "bob")?.clear_session().await?;
+    session_for(path, "bob")?.clear_session().await?;
     let mut lines = Vec::new();
     for user in USERS {
-        let items = session_for(&path, user.name)?.get_items(None).await?.len();
+        let items = session_for(path, user.name)?.get_items(None).await?.len();
         lines.push(format!("{}: {items} stored items", user.name));
     }
     print::note(&lines.join("\n"));
+    Ok(())
+}
 
-    // ---- 4. Reopen from the file: the surviving sessions continue. ----
+/// Step 4: reopen the surviving ids from the file and continue from their own history.
+async fn reopen_survivors(path: &str) -> Result<(), Box<dyn std::error::Error>> {
     print::note("reopen alice and carol from the file");
     for user in ["alice", "carol"] {
-        let session = session_for(&path, user)?;
+        let session = session_for(path, user)?;
         print::note(user);
         common::chat::ask(&session, "Remind me: what did I tell you about myself?").await?;
     }
