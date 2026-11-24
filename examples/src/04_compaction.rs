@@ -6,10 +6,11 @@
 //! exchanges are replaced by a model-written summary; the most recent exchanges stay word for word.
 //!
 //! A compaction is logged in two steps: `[compacting]` when the summary call starts, and
-//! `[compacted]` with the folded notes when it succeeds. The session calls the summarizer only
-//! when a trigger fired and there are old exchanges to fold, so these lines mark a real compaction,
-//! not a `<conversation_summary>` marker found in the stored items after every run. Both lines land
-//! while the run is being saved, i.e. before the answer is printed.
+//! `[compacted]` with the complete notes when it succeeds. Both use the `[user]` layout -- a tag
+//! header followed by an indented text block -- so nothing is folded or cut. The session calls the
+//! summarizer only when a trigger fired and there are old exchanges to fold, so these blocks mark
+//! a real compaction, not a `<conversation_summary>` marker found in the stored items after every
+//! run. They land while the run is being saved, i.e. before the answer is printed.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -34,9 +35,9 @@ use serde_json::Value;
 ///
 /// `CompactingSession` calls `summarize` only after the trigger fires and only when there are
 /// exchanges older than `keep_recent_exchanges` to fold, so one call starts one compaction. The
-/// `[compacting]` line goes out before the model call; `[compacted]` follows with the notes only
-/// when it succeeded. `usage` is forwarded so `CompactingSession::summarizer_usage` still
-/// accounts for the extra model call.
+/// `[compacting]` block goes out before the model call; `[compacted]` follows with the full notes
+/// in the same layout only when it succeeded. `usage` is forwarded so
+/// `CompactingSession::summarizer_usage` still accounts for the extra model call.
 struct LoggingSummarizer {
     inner: Arc<dyn Summarizer>,
     started: AtomicUsize,
@@ -59,12 +60,12 @@ impl Summarizer for LoggingSummarizer {
         items: &[Value],
     ) -> Result<String, AgentsError> {
         let round = self.started.fetch_add(1, Ordering::Relaxed) + 1;
-        print::tag(
+        print::tag_block(
             "compacting",
             &format!("#{round}: {} older items", items.len()),
         );
         let notes = self.inner.summarize(previous_summary, items).await?;
-        print::tag_one_line("compacted", &notes);
+        print::tag_block("compacted", &notes);
         Ok(notes)
     }
 
@@ -130,7 +131,10 @@ mod tests {
             _previous: Option<&str>,
             items: &[Value],
         ) -> Result<String, AgentsError> {
-            Ok(format!("{} items condensed", items.len()))
+            Ok(format!(
+                "{} items condensed\nNotes carried forward",
+                items.len()
+            ))
         }
     }
 

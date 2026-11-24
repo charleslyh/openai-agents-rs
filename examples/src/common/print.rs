@@ -24,9 +24,9 @@
 //! `call_id`, so the printer remembers `call_id -> name` from the requests and resolves it.
 //! Every colored `[label]` -- `[user]`, `[agent(name)]`, `[note]`, `[stored]`, `[compacting]` --
 //! goes through one shared writer parameterised by [`RoleStyle`]: a transcript keeps the text on
-//! indented lines below its header, a status tag puts it inline, and a stored-history snapshot
-//! aligns and folds it into a single trimmed line with ellipsis markers. `[note]` is just one
-//! label for plain status lines, not a wrapper around the others.
+//! indented lines below its header, a status tag puts it inline or in that same indented block,
+//! and a stored-history snapshot aligns and folds it into a single trimmed line with ellipsis
+//! markers. `[note]` is just one label for plain status lines, not a wrapper around the others.
 //! Long lines wrap at `COLUMNS` (120 by
 //! default) with a matching continuation indent, so terminal wrapping cannot push the text back
 //! to column zero; [`Printer::wrap_width`] overrides it.
@@ -438,29 +438,24 @@ impl<W: Write> Printer<W> {
         self.role_block("note", self.palette.note, Some(text), &style)
     }
 
-    /// Print one colored `[label]` and its text on the same line, e.g. `[compacting] #1: 4 items`.
+    /// Print one colored `[label]` and its text on the same line, e.g. `[stored] 4 stored items`.
     ///
     /// The same shared writer as `[user]`, `[agent(name)]` and `[note]`, so a status label stands
     /// on its own instead of being wrapped in a redundant `[note]` prefix.
     pub fn tag(&mut self, label: &str, text: &str) -> io::Result<()> {
-        self.tag_styled(label, text, false)
-    }
-
-    /// Same as [`tag`], but fold the text into one trimmed line with ellipsis markers.
-    ///
-    /// Multi-line model output stays on the tag's own line instead of wrapping into the
-    /// transcript, and anything that does not fit is cut with a trailing ellipsis.
-    pub fn tag_one_line(&mut self, label: &str, text: &str) -> io::Result<()> {
-        self.tag_styled(label, text, true)
-    }
-
-    fn tag_styled(&mut self, label: &str, text: &str, one_line: bool) -> io::Result<()> {
         let style = RoleStyle {
             inline: true,
-            one_line,
             ..Default::default()
         };
         self.role_block(label, self.palette.note, Some(text), &style)
+    }
+
+    /// Print a colored `[label]` header and the full text in the indented `[user]`-style block.
+    ///
+    /// Nothing is trimmed or cut: every line of the text keeps its own indented line, and long
+    /// lines wrap instead of being shortened. Use it for content worth reading in full.
+    pub fn tag_block(&mut self, label: &str, text: &str) -> io::Result<()> {
+        self.role_block(label, self.palette.note, Some(text), &RoleStyle::default())
     }
 
     /// Write a colored `[label]` and account for its visible width. Shared by every label --
@@ -725,9 +720,9 @@ pub fn tag(label: &str, text: &str) {
     let _ = Printer::new("").tag(label, text);
 }
 
-/// Print one colored status tag with its text folded into a single trimmed line.
-pub fn tag_one_line(label: &str, text: &str) {
-    let _ = Printer::new("").tag_one_line(label, text);
+/// Print a colored tag header and the full text in the indented `[user]`-style block.
+pub fn tag_block(label: &str, text: &str) {
+    let _ = Printer::new("").tag_block(label, text);
 }
 
 /// Print a tool-call request from a place that has no printer (e.g. a tool function).
@@ -984,20 +979,24 @@ mod tests {
     }
 
     #[test]
-    fn folded_tag_trims_and_ellipsizes_a_long_summary() {
+    fn tag_block_keeps_the_full_text_in_a_user_style_block() {
         let output = printed("", |p| {
-            p.wrap_width(40);
-            p.tag_one_line(
+            p.tag_block(
                 "compacted",
-                "  Goal: keep this  \n\n  Done: and this is much longer than the line  ",
+                "Goal: keep this\nDone: and this is much longer than the line",
             )
             .unwrap();
         });
-        assert_eq!(output.lines().count(), 1, "{output}");
-        assert!(output.contains("[compacted]"), "{output}");
-        assert!(output.contains("Goal: keep this"), "{output}");
-        assert!(output.contains("..."), "{output}");
-        assert!(!output.contains("much longer"), "{output}");
+        assert!(
+            output.starts_with("[compacted]\n        Goal: keep this\n"),
+            "{output}"
+        );
+        assert!(
+            output.contains("        Done: and this is much longer than the line\n"),
+            "{output}"
+        );
+        assert_eq!(output.lines().count(), 3, "{output}");
+        assert!(!output.contains("..."), "{output}");
     }
 
     #[test]
