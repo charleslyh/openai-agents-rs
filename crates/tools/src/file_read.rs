@@ -20,7 +20,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
 
-use opai_agents_core::{AgentsError, FunctionTool, DEFAULT_TOOL_ERROR_MESSAGE};
+use opai_agents_core::{AgentsError, FunctionTool};
 
 /// The largest file `file_read` returns.
 pub const MAX_FILE_BYTES: u64 = 1024 * 1024;
@@ -51,7 +51,7 @@ pub fn file_read(dir: impl Into<PathBuf>) -> Result<FunctionTool, AgentsError> {
             }
         },
     )
-    .with_failure_error_function(readable_error))
+    .with_failure_error_function(crate::readable_error))
 }
 
 /// A tool that lists one directory inside `dir`.
@@ -89,17 +89,7 @@ pub fn file_list(dir: impl Into<PathBuf>) -> Result<FunctionTool, AgentsError> {
             }
         },
     )
-    .with_failure_error_function(readable_error))
-}
-
-/// Failures of these tools are written for the model and name only paths the model supplied, never
-/// the host directory, so they are passed on instead of the generic "An error occurred" text.
-/// Any other error (e.g. malformed arguments) keeps the generic message.
-fn readable_error(_ctx: &opai_agents_core::RunContextWrapper, error: &AgentsError) -> String {
-    match error {
-        AgentsError::Tool { message, .. } => message.clone(),
-        _ => DEFAULT_TOOL_ERROR_MESSAGE.to_string(),
-    }
+    .with_failure_error_function(crate::readable_error))
 }
 
 /// Canonicalise the directory once: a symlinked root resolved now is a root compared the same way
@@ -245,11 +235,14 @@ mod tests {
         let root = root_of(&dir).expect("root");
         let ctx = opai_agents_core::RunContextWrapper::default();
         let missing = resolve(&root, "nope.txt").expect_err("missing");
-        let text = readable_error(&ctx, &missing);
+        let text = crate::readable_error(&ctx, &missing);
         assert!(text.contains("nope.txt does not exist"), "{text}");
         assert!(!text.contains(&root.display().to_string()), "{text}");
         let other = AgentsError::from(opai_agents_core::error::UserError::new("secret detail"));
-        assert_eq!(readable_error(&ctx, &other), DEFAULT_TOOL_ERROR_MESSAGE);
+        assert_eq!(
+            crate::readable_error(&ctx, &other),
+            opai_agents_core::DEFAULT_TOOL_ERROR_MESSAGE
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 }

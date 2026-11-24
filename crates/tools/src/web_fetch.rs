@@ -39,7 +39,6 @@ use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 use reqwest::redirect::{Attempt, Policy};
 use reqwest::{Client, Url};
 
-use opai_agents_core::error::UserError;
 use opai_agents_core::{AgentsError, FunctionTool};
 
 /// The largest response returned.
@@ -107,6 +106,7 @@ pub fn web_fetch_with(options: FetchOptions) -> FunctionTool {
             async move { fetch(&args.url, args.as_text.unwrap_or(false), &options).await }
         },
     )
+    .with_failure_error_function(crate::readable_error)
 }
 
 /// Fetch `raw_url` under `options`: what the tool does, callable without a model.
@@ -121,14 +121,14 @@ pub async fn fetch(
         .get(url)
         .send()
         .await
-        .map_err(|e| tool_err(format!("cannot fetch {raw_url}: {}", describe(&e))))?;
+        .map_err(|e| tool_err(format!("cannot fetch {raw_url}: {}", describe(e))))?;
     let status = response.status().as_u16();
     if !response.status().is_success() {
         return Ok(json!({
             "url": raw_url,
             "status": status,
             "text": "",
-            "error": format!("the server answered {status}"),
+            "error": format!("the server answered {status}: {}", status_hint(status)),
         }));
     }
     let content_type = response
@@ -139,7 +139,8 @@ pub async fn fetch(
         .to_string();
     let too_big = || {
         tool_err(format!(
-            "{raw_url} answers more than {} bytes, the most this tool reads",
+            "{raw_url} answers more than {} bytes, the most this tool reads; try a more specific URL \
+             (a single page or an API endpoint with filters) instead of a whole dump",
             options.max_bytes
         ))
     };
@@ -156,7 +157,7 @@ pub async fn fetch(
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|e| tool_err(format!("cannot read {raw_url}: {}", describe(&e))))?
+        .map_err(|e| tool_err(format!("cannot read {raw_url}: {}", describe(e))))?
     {
         if bytes.len() + chunk.len() > options.max_bytes {
             return Err(too_big());
@@ -172,9 +173,15 @@ pub async fn fetch(
     }))
 }
 
-/// An error with the reason behind it: reqwest's own message stops at "error following redirect".
-fn describe(error: &reqwest::Error) -> String {
+/// An error with the reason behind it, and what the model can do next.
+///
+/// reqwest's own message stops at "error following redirect", so the chain of causes is appended.
+/// The URL is dropped from it (the caller names it already), and a hint is added where a retry or a
+/// different request could help. A refusal by this tool's own checks gets no hint: asking again
+/// would not change the answer.
+fn describe(error: reqwest::Error) -> String {
     use std::error::Error;
+    let error = error.without_url();
     let mut message = error.to_string();
     let mut source = error.source();
     while let Some(cause) = source {
@@ -182,7 +189,31 @@ fn describe(error: &reqwest::Error) -> String {
         message.push_str(&cause.to_string());
         source = cause.source();
     }
-    message
+    let refused = message.contains("this tool does not fetch") || message.contains("refused");
+    let hint = if error.is_timeout() {
+        Some("the server did not answer in time; retry later or try another URL")
+    } else if error.is_connect() && !refused {
+        Some("could not connect; check the host name and that the server is reachable")
+    } else {
+        None
+    };
+    match hint {
+        Some(hint) => format!("{message} ({hint})"),
+        None => message,
+    }
+}
+
+/// What a non-success status means for the model's next step.
+fn status_hint(status: u16) -> &'static str {
+    match status {
+        400 => "the request was malformed; check the URL and its query",
+        401 | 403 => "access is denied; this tool sends no credentials, so try a public URL",
+        404 | 410 => "no such page; check the URL for typos or look for the current address",
+        408 | 504 => "the server timed out; retry later",
+        429 => "rate limited; wait before fetching again, or use another source",
+        500..=599 => "the server failed; retry later or try another source",
+        _ => "the page could not be fetched; try another URL",
+    }
 }
 
 fn client(options: &FetchOptions) -> Result<Client, AgentsError> {
@@ -215,13 +246,18 @@ fn client(options: &FetchOptions) -> Result<Client, AgentsError> {
 /// for something else.
 pub fn check_redirect(previous: &[Url], next: &Url, options: &FetchOptions) -> Result<(), String> {
     if previous.len() >= MAX_REDIRECTS {
-        return Err(format!("more than {MAX_REDIRECTS} redirects"));
+        return Err(format!(
+            "more than {MAX_REDIRECTS} redirects: the page redirects in a loop or too deeply"
+        ));
     }
     check_url(next, options)?;
     if !options.allow_cross_origin_redirects {
         let from = previous.last().and_then(origin);
         if from.is_none() || from != origin(next) {
-            return Err("a redirect to another origin is refused".to_string());
+            return Err(format!(
+                "a redirect to another origin ({}) is refused; fetch that URL directly if you trust it",
+                next.host_str().unwrap_or("unknown host")
+            ));
         }
     }
     Ok(())
@@ -268,7 +304,11 @@ fn origin(url: &Url) -> Option<(String, Option<u16>)> {
 }
 
 fn parse_url(raw: &str, options: &FetchOptions) -> Result<Url, AgentsError> {
-    let url = Url::parse(raw.trim()).map_err(|e| tool_err(format!("{raw} is not a URL: {e}")))?;
+    let url = Url::parse(raw.trim()).map_err(|e| {
+        tool_err(format!(
+            "{raw} is not a valid URL ({e}): give a full URL such as https://example.com/page"
+        ))
+    })?;
     check_url(&url, options).map_err(tool_err)?;
     Ok(url)
 }
@@ -289,12 +329,15 @@ fn check_url(url: &Url, options: &FetchOptions) -> Result<(), String> {
                 url::Host::Ipv6(ip) => ip.is_loopback(),
             };
             if !loopback && !options.allow_insecure_http {
-                return Err("only https is fetched, except on loopback".to_string());
+                return Err(
+                    "only https is fetched, except on loopback: use the https:// form of the URL"
+                        .to_string(),
+                );
             }
         }
         other => {
             return Err(format!(
-                "{other} is not a scheme this tool fetches: use http or https"
+                "{other} is not a scheme this tool fetches: use an https:// URL"
             ))
         }
     }
@@ -304,9 +347,10 @@ fn check_url(url: &Url, options: &FetchOptions) -> Result<(), String> {
         url::Host::Domain(_) => None,
     };
     match literal {
-        Some(ip) if !options.allow_private && !is_reachable(ip) => {
-            Err("that address is private, loopback, link-local or reserved".to_string())
-        }
+        Some(ip) if !options.allow_private && !is_reachable(ip) => Err(
+            "that address is private, loopback, link-local or reserved, so it is refused"
+                .to_string(),
+        ),
         _ => Ok(()),
     }
 }
@@ -409,7 +453,7 @@ fn strip_tags(html: &str) -> String {
 }
 
 fn tool_err(message: impl Into<String>) -> AgentsError {
-    AgentsError::from(UserError::new(format!("web_fetch: {}", message.into())))
+    AgentsError::tool(format!("web_fetch: {}", message.into()))
 }
 
 #[cfg(test)]
@@ -487,6 +531,51 @@ mod tests {
         assert!(parse_url("file:///etc/passwd", &options).is_err());
         assert!(parse_url("gopher://example.com", &options).is_err());
         assert!(parse_url("not a url", &options).is_err());
+    }
+
+    /// The model is told why, and what to try, in words rather than a status number.
+    #[test]
+    fn refusals_say_why_and_what_to_do() {
+        let options = FetchOptions::default();
+        let text = |raw: &str| parse_url(raw, &options).expect_err("refused").to_string();
+        assert!(
+            text("http://example.com").contains("https://"),
+            "plain http"
+        );
+        assert!(text("ftp://example.com").contains("https:// URL"), "scheme");
+        assert!(
+            text("https://169.254.169.254/").contains("refused"),
+            "metadata"
+        );
+        assert!(
+            text("not a url").contains("https://example.com/page"),
+            "not a URL"
+        );
+
+        let next = Url::parse("https://other.example/").unwrap();
+        let previous = [Url::parse("https://example.com/").unwrap()];
+        let reason = check_redirect(&previous, &next, &options).expect_err("cross origin");
+        assert!(
+            reason.contains("other.example") && reason.contains("directly"),
+            "{reason}"
+        );
+
+        for status in [404, 403, 429, 503, 418] {
+            assert!(!status_hint(status).is_empty(), "{status}");
+        }
+        assert!(status_hint(429).contains("rate limited"));
+    }
+
+    /// `without_url` keeps the address the model supplied out of the cause chain.
+    #[tokio::test]
+    async fn a_refused_address_is_explained_without_the_host_directory() {
+        let error = fetch("https://127.0.0.1/", false, &FetchOptions::default())
+            .await
+            .expect_err("private address");
+        let ctx = opai_agents_core::RunContextWrapper::default();
+        let text = crate::readable_error(&ctx, &error);
+        assert!(text.starts_with("web_fetch: "), "{text}");
+        assert!(text.contains("private, loopback"), "{text}");
     }
 
     #[test]

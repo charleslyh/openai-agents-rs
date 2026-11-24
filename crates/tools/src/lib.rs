@@ -30,6 +30,18 @@ pub mod web_fetch;
 
 pub use calculator::{calculator, evaluate, CalculatorArgs, MAX_EXPRESSION};
 pub use clock::{clock, format_rfc3339, parse_offset, ClockArgs};
+use opai_agents_core::{AgentsError, RunContextWrapper, DEFAULT_TOOL_ERROR_MESSAGE};
+
+/// Failure text for the tools of this crate: written for the model and free of host details, so it
+/// is passed on instead of the generic "An error occurred" message. Any other error (e.g. malformed
+/// arguments) keeps the generic message.
+pub(crate) fn readable_error(_ctx: &RunContextWrapper, error: &AgentsError) -> String {
+    match error {
+        AgentsError::Tool { message, .. } => message.clone(),
+        _ => DEFAULT_TOOL_ERROR_MESSAGE.to_string(),
+    }
+}
+
 pub use file_read::{file_list, file_read, FileArgs, MAX_FILE_BYTES};
 #[cfg(feature = "webfetch")]
 pub use web_fetch::{web_fetch, FetchArgs, MAX_RESPONSE_BYTES};
