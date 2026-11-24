@@ -55,12 +55,12 @@ fn agent(instructions: &str) -> Result<(Agent, Arc<Spy>), Box<dyn std::error::Er
 
 async fn report(title: &str, agent: &Agent, spy: &Spy) {
     let outcome = Runner::run(agent, "Where is my order?", RunOptions::new()).await;
-    print::tag("case", title);
-    print::note(&format!("model calls : {}", spy.calls().len()));
+    let mut lines = vec![format!("model calls : {}", spy.calls().len())];
     match outcome {
-        Ok(result) => print::note(&format!("final output: {}", result.final_output)),
-        Err(error) => print::note(&format!("run failed  : {error}")),
+        Ok(result) => lines.push(format!("final output: {}", result.final_output)),
+        Err(error) => lines.push(format!("run failed  : {error}")),
     }
+    print::tag_block(title, &lines.join("\n"));
 }
 
 #[tokio::main]
@@ -127,20 +127,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         a.reset_tool_choice = reset;
         // A forced tool never lets the model answer, so cap the turns instead of looping.
         let outcome = Runner::run(&a, "Where is my order?", RunOptions::new().max_turns(3)).await;
-        print::tag(
-            "case",
-            &format!("forced `lookup`, reset_tool_choice = {reset}"),
-        );
-        for (i, call) in spy.calls().iter().enumerate() {
-            print::note(&format!(
-                "call {}: tool_choice = {:?}",
-                i + 1,
-                call.settings.tool_choice
-            ));
-        }
+        let mut lines: Vec<String> = spy
+            .calls()
+            .iter()
+            .enumerate()
+            .map(|(i, call)| {
+                format!(
+                    "call {}: tool_choice = {:?}",
+                    i + 1,
+                    call.settings.tool_choice
+                )
+            })
+            .collect();
         if let Err(error) = outcome {
-            print::note(&format!("run failed: {error}"));
+            lines.push(format!("run failed: {error}"));
         }
+        print::tag_block(
+            &format!("forced `lookup`, reset_tool_choice = {reset}"),
+            &lines.join("\n"),
+        );
     }
     Ok(())
 }

@@ -47,22 +47,28 @@ impl ModelProvider for Tagged {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // ---- The table: what the SDK knows about third-party servers. ----
-    print::tag("presets", "name, protocol, key variable, capabilities");
-    for spec in PRESETS {
-        print::note(&format!(
-            "{:<11} {:?}  {}  {} capabilities",
-            spec.name,
-            spec.api,
-            spec.key_env.unwrap_or("(no key)"),
-            spec.capabilities.supported().count()
-        ));
-    }
+    let mut table: Vec<String> = PRESETS
+        .iter()
+        .map(|spec| {
+            format!(
+                "{:<11} {:?}  {}  {} capabilities",
+                spec.name,
+                spec.api,
+                spec.key_env.unwrap_or("(no key)"),
+                spec.capabilities.supported().count()
+            )
+        })
+        .collect();
     for name in ["deepseek-chat", "gemini-2.0-flash", "my-private-model"] {
-        print::note(&format!(
+        table.push(format!(
             "`{name}` belongs to: {}",
             infer_preset(name).map_or("nobody the table knows", |spec| spec.name)
         ));
     }
+    print::tag_block(
+        "presets (name, protocol, key variable, capabilities)",
+        &table.join("\n"),
+    );
 
     // ---- A registry built by hand. ----
     let model = common::model()?;
@@ -100,16 +106,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .model(model);
         print::tag("route", model);
         let result = Runner::run(&agent, "Say hello in one word.", options).await?;
-        print::note(&format!(
-            "answer: {}",
-            result.final_output_as_str().unwrap_or_default()
-        ));
+        print::tag_block("answer", result.final_output_as_str().unwrap_or_default());
     }
 
     // An unknown prefix is an error that says what is registered, not a silent fallback.
     match router.get_model(Some("nope/some-model")).await {
-        Ok(_) => print::note("nope/some-model: resolved (unexpected)"),
-        Err(error) => print::note(&format!("nope/some-model: {error}")),
+        Ok(_) => print::tag_block("nope/some-model", "resolved (unexpected)"),
+        Err(error) => print::tag_block("nope/some-model", &error.to_string()),
     }
     Ok(())
 }

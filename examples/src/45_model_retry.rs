@@ -126,21 +126,22 @@ async fn scenario(
     let outcome = Runner::run(&agent, "Hello!", RunOptions::new()).await;
     let elapsed = started.elapsed();
 
-    print::note(&format!(
+    let mut lines = vec![format!(
         "model calls : {}",
         model.attempts.load(Ordering::SeqCst)
-    ));
+    )];
     match outcome {
         Ok(result) => {
-            print::note(&format!(
+            lines.push(format!(
                 "answer      : {}",
                 result.final_output_as_str().unwrap_or_default()
             ));
-            print::note(&format!("usage       : {} requests", result.usage.requests));
+            lines.push(format!("usage       : {} requests", result.usage.requests));
         }
-        Err(error) => print::note(&format!("failed with : {error}")),
+        Err(error) => lines.push(format!("failed with : {error}")),
     }
-    print::note(&format!("took        : {} ms", elapsed.as_millis()));
+    lines.push(format!("took        : {} ms", elapsed.as_millis()));
+    print::tag_block("result", &lines.join("\n"));
     Ok(())
 }
 

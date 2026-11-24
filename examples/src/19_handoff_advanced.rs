@@ -121,37 +121,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     )
     .await?;
 
-    print::tag("scene", "free plan");
-    print::note(&format!(
-        "tools offered to the model : {:?}",
-        free.triage_model.calls()[0].tools
-    ));
-    print::note(&format!(
-        "reason given for handoff   : {:?}",
-        free.reasons
-            .lock()
-            .unwrap()
-            .iter()
-            .map(Value::to_string)
-            .collect::<Vec<_>>()
-    ));
-    print::note(&format!(
-        "final agent                : {}",
-        result.last_agent_name
-    ));
-    print::note(&format!(
-        "answer                     : {}",
-        result.final_output_as_str().unwrap_or_default()
-    ));
-    print::note(&format!(
-        "what Refunds received      : {}",
-        free.refunds_model
-            .calls()
-            .first()
-            .map_or("(the model did not hand off)".to_string(), |c| c
-                .input
-                .to_string())
-    ));
+    let reasons: Vec<String> = free
+        .reasons
+        .lock()
+        .unwrap()
+        .iter()
+        .map(Value::to_string)
+        .collect();
+    let refunds_input = free
+        .refunds_model
+        .calls()
+        .first()
+        .map_or("(the model did not hand off)".to_string(), |c| {
+            c.input.to_string()
+        });
+    print::tag_block(
+        "free plan",
+        &format!(
+            "tools offered to the model : {:?}\nreason given for handoff   : {reasons:?}\nfinal agent                : {}\nanswer                     : {}\nwhat Refunds received      : {refunds_input}",
+            free.triage_model.calls()[0].tools,
+            result.last_agent_name,
+            result.final_output_as_str().unwrap_or_default(),
+        ),
+    );
 
     // ---- 2. Enterprise plan: the same agent, one more handoff available. ----
     let enterprise = scene()?;
@@ -161,10 +153,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         RunOptions::new().context(Customer { plan: "enterprise" }),
     )
     .await?;
-    print::tag("scene", "enterprise plan");
-    print::note(&format!(
-        "tools offered to the model : {:?}",
-        enterprise.triage_model.calls()[0].tools
-    ));
+    print::tag_block(
+        "enterprise plan",
+        &format!(
+            "tools offered to the model : {:?}",
+            enterprise.triage_model.calls()[0].tools
+        ),
+    );
     Ok(())
 }
