@@ -223,6 +223,7 @@ Ordered like the web demo's capability checklist, one knowledge point per exampl
 | 49 | `long_term_memory` | Conversation and memory | `OffloadToolOutputs` with the `read_offloaded` tool, and `FactMemorySession` + `FactRecall` (offline, Rust-only) |
 | 48 | `context_reducers` | Conversation and memory | `ContextReducer`: rewrite, drop and summarize strategies, `ChainReducer`, your own `ExchangeSelector` (offline, Rust-only) |
 | 50 | `tool_middleware` | Tools | `ToolMiddleware`: wrap, rewrite or short-circuit a tool call (offline, Rust-only) |
+| 51 | `tool_policy` | Tools | `#[derive(ToolMeta)]` annotations: argument constraints, per-call approval, custom failure text (offline, Rust-only) |
 
 The rest need `OPENAI_API_KEY` and `OPENAI_MODEL` in the environment; `OPENAI_BASE_URL` and
 `OPENAI_API` (`chat_completions` | `responses`) are optional.

@@ -241,6 +241,10 @@ path = "src/49_long_term_memory.rs"
 name = "tool_middleware"
 path = "src/50_tool_middleware.rs"
 
+[[example]]
+name = "tool_policy"
+path = "src/51_tool_policy.rs"
+
 # The sources are user-facing code, so they live at the repository root rather than inside
 # `crates/facade`. They depend on the facade the way a user's project would.
 #
