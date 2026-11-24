@@ -57,12 +57,12 @@ impl Summarizer for LoggingSummarizer {
         items: &[Value],
     ) -> Result<String, AgentsError> {
         let round = self.started.fetch_add(1, Ordering::Relaxed) + 1;
-        let _ = common::print::Printer::new("").note_tag(
+        common::print::tag(
             "compacting",
             &format!("#{round}: {} older items", items.len()),
         );
         let notes = self.inner.summarize(previous_summary, items).await?;
-        let _ = common::print::Printer::new("").note_tag_one_line("compacted", &notes);
+        common::print::tag_one_line("compacted", &notes);
         Ok(notes)
     }
 

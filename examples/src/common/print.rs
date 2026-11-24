@@ -22,11 +22,11 @@
 //! ends, then printed as adjacent `request` markers followed by adjacent `respond` markers, each
 //! written as `[index][tool][name][id] request/respond`. A response usually carries only the
 //! `call_id`, so the printer remembers `call_id -> name` from the requests and resolves it.
-//! A single-line note shares its header but starts its text at the 8-space body column
-//! (`[note]  text`); multi-line notes keep the indented block. Every `[user]` / `[agent(name)]`
-//! block goes through one shared writer parameterised by [`RoleStyle`]: a transcript keeps the
-//! text on indented lines below its header, while a stored-history snapshot puts it inline at one
-//! aligned column and folds it into a single trimmed line with ellipsis markers.
+//! Every colored `[label]` -- `[user]`, `[agent(name)]`, `[note]`, `[stored]`, `[compacting]` --
+//! goes through one shared writer parameterised by [`RoleStyle`]: a transcript keeps the text on
+//! indented lines below its header, a status tag puts it inline, and a stored-history snapshot
+//! aligns and folds it into a single trimmed line with ellipsis markers. `[note]` is just one
+//! label for plain status lines, not a wrapper around the others.
 //! Long lines wrap at `COLUMNS` (120 by
 //! default) with a matching continuation indent, so terminal wrapping cannot push the text back
 //! to column zero; [`Printer::wrap_width`] overrides it.
@@ -421,69 +421,58 @@ impl<W: Write> Printer<W> {
         Ok(())
     }
 
-    /// Print status lines that are not part of the model transcript.
-    /// A single line shares the `[note]` header, but its text starts at the same 8-space column
-    /// as the indented body of a multi-line note; wrapped continuation lines use that indent too.
-    pub fn note(&mut self, text: &str) -> io::Result<()> {
-        self.close_section()?;
-        if text.lines().count() == 1 {
-            let line = text.lines().next().unwrap_or_default();
-            // `[note]` is 6 columns; two spaces put the text at BODY_INDENT's column.
-            write!(
-                self.out,
-                "{}[note]{}  ",
-                self.palette.note, self.palette.reset
-            )?;
-            self.indent = BODY_INDENT.to_string();
-            self.column = BODY_INDENT.len();
-            self.write_wrapped(line)?;
-            writeln!(self.out)?;
-            self.column = 0;
-            return self.out.flush();
-        }
-        self.role_block("note", self.palette.note, Some(text), &RoleStyle::default())
-    }
-
-    /// Print a one-line note that tags its subject, e.g. `[note]  [stored] 4 stored items`.
-    pub fn note_tag(&mut self, label: &str, summary: &str) -> io::Result<()> {
-        self.close_section()?;
-        let palette = self.palette;
-        write!(self.out, "{}[note]{}  ", palette.note, palette.reset)?;
-        self.indent = BODY_INDENT.to_string();
-        self.column = BODY_INDENT.len();
-        self.write_tag(label, palette.note)?;
-        self.out.write_all(b" ")?;
-        self.column += 1;
-        self.write_wrapped(summary)?;
-        writeln!(self.out)?;
-        self.column = 0;
-        self.out.flush()
-    }
-
-    /// Print a tagged note whose text is folded into one trimmed line with ellipsis markers.
+    /// Print a plain status line under the `[note]` label.
     ///
-    /// Multi-line model output stays on the note's own line instead of wrapping into the
+    /// A single line shares the header, with its text at the 8-space body column; multi-line
+    /// notes keep the indented block.
+    pub fn note(&mut self, text: &str) -> io::Result<()> {
+        let style = if text.lines().count() == 1 {
+            RoleStyle {
+                inline: true,
+                content_column: BODY_INDENT.len(),
+                ..Default::default()
+            }
+        } else {
+            RoleStyle::default()
+        };
+        self.role_block("note", self.palette.note, Some(text), &style)
+    }
+
+    /// Print one colored `[label]` and its text on the same line, e.g. `[compacting] #1: 4 items`.
+    ///
+    /// The same shared writer as `[user]`, `[agent(name)]` and `[note]`, so a status label stands
+    /// on its own instead of being wrapped in a redundant `[note]` prefix.
+    pub fn tag(&mut self, label: &str, text: &str) -> io::Result<()> {
+        self.tag_styled(label, text, false)
+    }
+
+    /// Same as [`tag`], but fold the text into one trimmed line with ellipsis markers.
+    ///
+    /// Multi-line model output stays on the tag's own line instead of wrapping into the
     /// transcript, and anything that does not fit is cut with a trailing ellipsis.
-    pub fn note_tag_one_line(&mut self, label: &str, text: &str) -> io::Result<()> {
-        // `[note]` + two spaces + `[label]` + one space: the column `write_wrapped` starts at.
-        let column = BODY_INDENT.len() + label.chars().count() + 3;
-        let available = self.width.saturating_sub(1).max(10).saturating_sub(column);
+    pub fn tag_one_line(&mut self, label: &str, text: &str) -> io::Result<()> {
+        self.tag_styled(label, text, true)
+    }
+
+    fn tag_styled(&mut self, label: &str, text: &str, one_line: bool) -> io::Result<()> {
         let style = RoleStyle {
-            one_line: true,
+            inline: true,
+            one_line,
             ..Default::default()
         };
-        self.note_tag(label, &one_line_text(text, &style, available))
+        self.role_block(label, self.palette.note, Some(text), &style)
     }
 
-    /// Write a colored `[label]` and account for its visible width. Shared by role blocks and
-    /// tagged notes; ANSI escapes stay outside `write_wrapped`, so they never count as columns.
+    /// Write a colored `[label]` and account for its visible width. Shared by every label --
+    /// role blocks, notes and status tags; ANSI escapes stay outside `write_wrapped`, so they
+    /// never count as columns.
     fn write_tag(&mut self, label: &str, color: &str) -> io::Result<()> {
         write!(self.out, "{color}[{label}]{}", self.palette.reset)?;
         self.column += label.chars().count() + 2;
         Ok(())
     }
 
-    /// The single writer behind `user`, `agent`, `note` and stored-history snapshots.
+    /// The single writer behind `user`, `agent`, `note`, status tags and stored-history snapshots.
     ///
     /// `text: None` prints only the header (an agent header has no text of its own). `style`
     /// decides the prefix, whether the text shares the header line, which column it starts at,
@@ -726,9 +715,19 @@ fn structured_output_text(value: &Value) -> String {
     serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
 }
 
-/// Print a short status line.
+/// Print a short status line under the plain `[note]` label.
 pub fn note(text: &str) {
     let _ = Printer::new("").note(text);
+}
+
+/// Print one colored status tag and its text, e.g. `[compacting] #1: 4 older items`.
+pub fn tag(label: &str, text: &str) {
+    let _ = Printer::new("").tag(label, text);
+}
+
+/// Print one colored status tag with its text folded into a single trimmed line.
+pub fn tag_one_line(label: &str, text: &str) {
+    let _ = Printer::new("").tag_one_line(label, text);
 }
 
 /// Print a tool-call request from a place that has no printer (e.g. a tool function).
@@ -749,11 +748,11 @@ pub fn tool_respond<'a>(name: &str, call_id: Option<&str>, output: impl Into<Pay
 /// `[agent(name)]` blocks.
 ///
 /// Unlike [`transcript`], this reads stored history (possibly across many runs) rather than the
-/// new items of one run. The blocks are indented under one tagged note, their text starts at one
-/// aligned column, and long messages are folded into one trimmed line. Reasoning items are
-/// printed too: their text usually lives in `summary` rather than `content`. The label reports
-/// both the number of lines shown and the number of items actually stored, in case an item
-/// (e.g. a tool call) carries no text at all.
+/// new items of one run. The blocks are indented under one `[label]` status line, their text
+/// starts at one aligned column, and long messages are folded into one trimmed line. Reasoning
+/// items are printed too: their text usually lives in `summary` rather than `content`. The label
+/// reports both the number of lines shown and the number of items actually stored, in case an
+/// item (e.g. a tool call) carries no text at all.
 pub async fn history(
     session: &Arc<dyn Session>,
     label: &str,
@@ -775,7 +774,7 @@ pub async fn history(
         ..Default::default()
     };
     let mut printer = Printer::new("");
-    printer.note_tag(label, &summary)?;
+    printer.tag(label, &summary)?;
     for (header, text) in &entries {
         printer.role_styled(header, text, &style)?;
     }
@@ -985,10 +984,10 @@ mod tests {
     }
 
     #[test]
-    fn folded_note_tag_trims_and_ellipsizes_a_long_summary() {
+    fn folded_tag_trims_and_ellipsizes_a_long_summary() {
         let output = printed("", |p| {
             p.wrap_width(40);
-            p.note_tag_one_line(
+            p.tag_one_line(
                 "compacted",
                 "  Goal: keep this  \n\n  Done: and this is much longer than the line  ",
             )
@@ -998,7 +997,7 @@ mod tests {
         assert!(output.contains("[compacted]"), "{output}");
         assert!(output.contains("Goal: keep this"), "{output}");
         assert!(output.contains("..."), "{output}");
-        assert!(!output.contains("Done:"), "{output}");
+        assert!(!output.contains("much longer"), "{output}");
     }
 
     #[test]
@@ -1182,12 +1181,16 @@ mod tests {
             ..Default::default()
         };
         let output = printed("", |p| {
-            p.note_tag("stored", "4 shown of 6 stored items").unwrap();
+            p.tag("stored", "4 shown of 6 stored items").unwrap();
             p.user_styled("My name is Mina.", &style).unwrap();
             p.role_styled("agent(Assistant)", "Hello Mina.", &style)
                 .unwrap();
         });
-        assert!(output.contains("[note]  [stored] 4 shown of 6 stored items\n"));
+        assert!(
+            output.contains("[stored] 4 shown of 6 stored items\n"),
+            "{output}"
+        );
+        assert!(!output.contains("[note]"), "{output}");
         assert_eq!(history_header("assistant"), "agent(Assistant)");
         assert_eq!(history_header("user"), "user");
         let lines: Vec<&str> = output.lines().collect();
@@ -1207,11 +1210,11 @@ mod tests {
     }
 
     #[test]
-    fn note_tag_and_role_styled_color_the_labels() {
+    fn tag_and_role_styled_color_the_labels() {
         let mut printer = Printer::to(Vec::new(), "");
         printer.with_color();
         printer.wrap_width(80);
-        printer.note_tag("stored", "2 stored items").unwrap();
+        printer.tag("stored", "2 stored items").unwrap();
         printer
             .user_styled("My name is Mina.", &RoleStyle::default())
             .unwrap();
@@ -1219,10 +1222,22 @@ mod tests {
             .role_styled("agent(Assistant)", "Hello Mina.", &RoleStyle::default())
             .unwrap();
         let output = String::from_utf8(printer.into_inner()).unwrap();
-        assert!(output.contains(&format!("{}[note]{}", ANSI.note, ANSI.reset)));
         assert!(output.contains(&format!("{}[stored]{}", ANSI.note, ANSI.reset)));
         assert!(output.contains(&format!("{}[user]{}", ANSI.role, ANSI.reset)));
         assert!(output.contains(&format!("{}[agent(Assistant)]{}", ANSI.role, ANSI.reset)));
+        assert!(!output.contains("[note]"), "{output}");
+    }
+
+    #[test]
+    fn a_plain_note_keeps_its_own_colored_label() {
+        let mut printer = Printer::to(Vec::new(), "");
+        printer.with_color();
+        printer.note("session").unwrap();
+        let output = String::from_utf8(printer.into_inner()).unwrap();
+        assert!(
+            output.contains(&format!("{}[note]{}  session", ANSI.note, ANSI.reset)),
+            "{output}"
+        );
     }
 
     #[test]
