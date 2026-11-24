@@ -6,15 +6,9 @@
 //! the id keeps their histories apart. (`RedisSession` and `PostgresSession` work the same way:
 //! one server, many ids.)
 //!
-//! The example hosts three users in one file and shows what that means in practice:
-//!
-//! 1. **One handle per id.** `session_for(user)` is all a request handler needs: open the id,
-//!    run, let go.
-//! 2. **No crosstalk.** The runs of the three users are interleaved, yet each session ends up
-//!    holding only its own messages (printed from the stored history, so it shows even offline).
-//! 3. **Independent lifecycle.** Clearing one session leaves the others untouched.
-//! 4. **Reopen from the file.** The surviving sessions continue from their own history; a
-//!    real model answers each user from what that user said.
+//! Three users share one file: `session_for(path, user)` opens one handle per id, interleaved runs
+//! leave each history with only its own messages, clearing one id leaves the others untouched, and
+//! reopening the survivors continues from their own history.
 //!
 //! `DB_PATH` chooses the file (default `/tmp/agents-multi-session.db`).
 //!
