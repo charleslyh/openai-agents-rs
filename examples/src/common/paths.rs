@@ -27,6 +27,24 @@ pub fn example_path(name: &str) -> io::Result<PathBuf> {
     Ok(path)
 }
 
+/// An example file that starts empty, e.g. `fresh_example_file("sessions.db")`.
+///
+/// The file is removed before the example uses it; the first reader recreates it, schema and all.
+/// SQLite's `-wal` / `-shm` sidecars go too, otherwise a crashed run could resurrect old pages.
+pub fn fresh_example_file(name: &str) -> io::Result<PathBuf> {
+    let path = example_path(name)?;
+    for suffix in ["", "-wal", "-shm"] {
+        let mut candidate = path.clone().into_os_string();
+        candidate.push(suffix);
+        match std::fs::remove_file(PathBuf::from(candidate)) {
+            Ok(()) => {}
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {}
+            Err(err) => return Err(err),
+        }
+    }
+    Ok(path)
+}
+
 fn base_dir() -> PathBuf {
     if cfg!(windows) {
         std::env::var_os("LOCALAPPDATA")
@@ -53,5 +71,21 @@ mod tests {
     fn the_parent_is_ready_for_sqlite() {
         let path = example_path("agents-sessions.db").unwrap();
         assert!(path.parent().unwrap().is_dir());
+    }
+
+    #[test]
+    fn a_fresh_file_is_removed_with_its_sidecars() {
+        let name = format!("agents-fresh-test-{}.db", std::process::id());
+        let path = fresh_example_file(&name).unwrap();
+        std::fs::write(&path, b"old").unwrap();
+        let mut wal = path.clone().into_os_string();
+        wal.push("-wal");
+        let wal = PathBuf::from(wal);
+        std::fs::write(&wal, b"old").unwrap();
+
+        let again = fresh_example_file(&name).unwrap();
+        assert_eq!(again, path);
+        assert!(!path.exists());
+        assert!(!wal.exists());
     }
 }
