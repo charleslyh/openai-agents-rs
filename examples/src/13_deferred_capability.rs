@@ -4,8 +4,8 @@
 //! framework tool, `load_capability`, and none of the capability's tools until it asks for them.
 //! That keeps a large tool collection from costing context on every turn.
 //!
-//! The wrapper model below prints the tool names each step is offered, so the change is visible in
-//! the output: first `load_capability`, then `query`.
+//! After the transcript, the example lists the tool names each model call was offered, so the
+//! change is visible: first `load_capability`, then `query`.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -16,63 +16,54 @@
 mod common;
 
 use common::print;
+use common::spy::Spy;
 
 use std::sync::Arc;
 
-use async_trait::async_trait;
 use opai_agents::prelude::*;
-use opai_agents::{function_tool, ModelError, ModelRequest, ModelResponse, NamedCapability};
+use opai_agents::{function_tool, NamedCapability};
 
-/// Run one SQL statement and return its rows.
+/// Count the customers in the orders database.
 #[function_tool]
-async fn query(sql: String) -> String {
-    format!("-- {sql}\nid | name\n1 | Ada")
+async fn customer_count() -> String {
+    "3 customers".to_string()
 }
 
-/// A bundle that is only worth its context when the model actually needs SQL.
+/// A bundle that is only worth its context when the model actually needs the database.
 // `deferred(..)` keeps the bundle's tools and instructions out of the prompt. The model sees one
 // line (the description) in a catalog, and a loader tool it can call to pull the bundle in.
 // This saves tokens when an agent has many capabilities and most runs use few of them.
 fn database() -> NamedCapability {
     CapabilityParts::new()
-        .tool(query())
-        .instructions("Use `query` for anything that needs the database.")
-        .deferred("run SQL against the orders database")
+        .tool(customer_count())
+        .instructions("Use `customer_count` for anything about how many customers there are.")
+        .deferred("look up customer data in the orders database")
         .named("database")
-}
-
-/// Prints what each model call is offered, then asks the real model.
-// A `Model` wrapper is the simplest way to observe a request. Here it only logs the tool names.
-struct TraceTools {
-    inner: Arc<dyn Model>,
-}
-
-#[async_trait]
-impl Model for TraceTools {
-    async fn get_response(&self, request: ModelRequest<'_>) -> Result<ModelResponse, ModelError> {
-        let names: Vec<&str> = request.tools.iter().map(|t| t.name.as_str()).collect();
-        println!("  tools offered: {names:?}");
-        self.inner.get_response(request).await
-    }
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let model = Arc::new(TraceTools {
-        inner: common::model()?,
-    });
+    // The spy records what each model call is offered, then asks the real model.
+    let spy = Spy::new(common::model()?);
+
     let agent = Agent::new("Analyst")
         .instructions("Answer questions about the shop's data.")
-        .model(Arc::clone(&model) as Arc<dyn Model>)
+        .model(Arc::clone(&spy) as Arc<dyn Model>)
         .capability(database());
 
-    // Watch the "tools offered" lines across the model calls: `query` is only offered once the
-    // model has asked to load the `database` capability.
-    print::note("first run: the model sees the catalog, loads `database`, then queries");
     let input = "How many customers are there? Look at the database.";
     print::user(input);
-    let result = Runner::run(&agent, input, RunOptions::new()).await?;
-    print::run_result(&result);
 
+    let result = Runner::run(&agent, input, RunOptions::new()).await?;
+    print::run_items(&result);
+
+    // `customer_count` is only offered once the model has asked to load `database`.
+    for (i, call) in spy.calls().iter().enumerate() {
+        print::note(&format!(
+            "model call {}: tools offered {:?}",
+            i + 1,
+            call.tools
+        ));
+    }
     Ok(())
 }
