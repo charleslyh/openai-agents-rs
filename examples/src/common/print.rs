@@ -460,6 +460,21 @@ impl<W: Write> Printer<W> {
         self.out.flush()
     }
 
+    /// Print a tagged note whose text is folded into one trimmed line with ellipsis markers.
+    ///
+    /// Multi-line model output stays on the note's own line instead of wrapping into the
+    /// transcript, and anything that does not fit is cut with a trailing ellipsis.
+    pub fn note_tag_one_line(&mut self, label: &str, text: &str) -> io::Result<()> {
+        // `[note]` + two spaces + `[label]` + one space: the column `write_wrapped` starts at.
+        let column = BODY_INDENT.len() + label.chars().count() + 3;
+        let available = self.width.saturating_sub(1).max(10).saturating_sub(column);
+        let style = RoleStyle {
+            one_line: true,
+            ..Default::default()
+        };
+        self.note_tag(label, &one_line_text(text, &style, available))
+    }
+
     /// Write a colored `[label]` and account for its visible width. Shared by role blocks and
     /// tagged notes; ANSI escapes stay outside `write_wrapped`, so they never count as columns.
     fn write_tag(&mut self, label: &str, color: &str) -> io::Result<()> {
@@ -967,6 +982,23 @@ mod tests {
         action(&mut printer);
         printer.finish().unwrap();
         String::from_utf8(printer.out).unwrap()
+    }
+
+    #[test]
+    fn folded_note_tag_trims_and_ellipsizes_a_long_summary() {
+        let output = printed("", |p| {
+            p.wrap_width(40);
+            p.note_tag_one_line(
+                "compacted",
+                "  Goal: keep this  \n\n  Done: and this is much longer than the line  ",
+            )
+            .unwrap();
+        });
+        assert_eq!(output.lines().count(), 1, "{output}");
+        assert!(output.contains("[compacted]"), "{output}");
+        assert!(output.contains("Goal: keep this"), "{output}");
+        assert!(output.contains("..."), "{output}");
+        assert!(!output.contains("Done:"), "{output}");
     }
 
     #[test]
