@@ -43,7 +43,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // A sink is where events end up. `JsonlSink` appends one JSON object per line, which `jq`,
     // a log shipper or a notebook can read. Other sinks plug in the same way.
     let sink = JsonlSink::open(&path)?;
-    println!("writing spans to {}", sink.path().display());
+    print::tag(
+        "export",
+        &format!("writing spans to {}", sink.path().display()),
+    );
 
     // 1024 events may be waiting; a lone event sits at most 200 ms.
     // `BatchedProcessor` moves the sink's I/O off the agent's path: the run only drops events
@@ -99,15 +102,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     )
     .await?;
     counting.force_flush();
-    println!(
-        "turns={} tool_calls={} tool_failures={} failure_rate={:.0}% tokens={}+{} cost=${:.4}",
-        metrics.turns(),
-        metrics.tool_calls(),
-        metrics.tool_failures(),
-        metrics.tool_failure_rate() * 100.0,
-        metrics.input_tokens(),
-        metrics.output_tokens(),
-        metrics.cost_usd(),
+    print::tag(
+        "metrics",
+        &format!(
+            "turns={} tool_calls={} tool_failures={} failure_rate={:.0}% tokens={}+{} cost=${:.4}",
+            metrics.turns(),
+            metrics.tool_calls(),
+            metrics.tool_failures(),
+            metrics.tool_failure_rate() * 100.0,
+            metrics.input_tokens(),
+            metrics.output_tokens(),
+            metrics.cost_usd(),
+        ),
     );
     Ok(())
 }

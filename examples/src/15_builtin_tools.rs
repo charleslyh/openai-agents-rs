@@ -55,20 +55,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let result = Runner::run(&agent, input, RunOptions::new()).await?;
     print::run_items(&result);
 
-    // The model only sees a generic failure for a refused call, so the reason does not leak.
-    // The reasons are available to you: the path check is a public function...
-    println!("why the file reads were refused:");
+    // The model gets the reason a read was refused, but never the host directory. The same check
+    // is a public function, so you can ask it yourself...
+    print::tag("refused", "why the file reads were refused");
     for path in ["../../etc/passwd", "/etc/passwd"] {
         if let Err(error) = file_read::resolve(&dir, path) {
-            println!("  {path}: {error}");
+            print::note(&format!("{path}: {error}"));
         }
     }
 
     // ...and so is the address check behind `web_fetch`.
-    println!("\nwhich addresses web_fetch will reach:");
+    print::tag("reachable", "which addresses web_fetch will reach");
     for ip in ["93.184.216.34", "169.254.169.254", "127.0.0.1", "10.0.0.5"] {
         let reachable = web_fetch::is_reachable(ip.parse()?);
-        println!("  {ip}: {}", if reachable { "yes" } else { "refused" });
+        print::note(&format!(
+            "{ip}: {}",
+            if reachable { "yes" } else { "refused" }
+        ));
     }
     Ok(())
 }

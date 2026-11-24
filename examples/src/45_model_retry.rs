@@ -28,6 +28,8 @@
 
 mod common;
 
+use common::print;
+
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -110,7 +112,7 @@ async fn scenario(
     title: &str,
     failures: Vec<ModelError>,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    println!("\n== {title}");
+    print::tag("scenario", title);
     let model = Arc::new(Flaky {
         inner: common::model()?,
         failures: Mutex::new(failures.into()),
@@ -124,18 +126,21 @@ async fn scenario(
     let outcome = Runner::run(&agent, "Hello!", RunOptions::new()).await;
     let elapsed = started.elapsed();
 
-    println!("model calls : {}", model.attempts.load(Ordering::SeqCst));
+    print::note(&format!(
+        "model calls : {}",
+        model.attempts.load(Ordering::SeqCst)
+    ));
     match outcome {
         Ok(result) => {
-            println!(
+            print::note(&format!(
                 "answer      : {}",
                 result.final_output_as_str().unwrap_or_default()
-            );
-            println!("usage       : {} requests", result.usage.requests);
+            ));
+            print::note(&format!("usage       : {} requests", result.usage.requests));
         }
-        Err(error) => println!("failed with : {error}"),
+        Err(error) => print::note(&format!("failed with : {error}")),
     }
-    println!("took        : {} ms", elapsed.as_millis());
+    print::note(&format!("took        : {} ms", elapsed.as_millis()));
     Ok(())
 }
 

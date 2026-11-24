@@ -15,7 +15,7 @@ pub mod print;
 pub mod spy;
 pub mod stream;
 
-use std::io::{self, Write};
+use std::io;
 use std::sync::Arc;
 
 use opai_agents::{
@@ -99,8 +99,7 @@ pub fn confirm(question: &str) -> io::Result<bool> {
             "approve" | "y" | "yes" | "1" | "true"
         ));
     }
-    print!("{question} [y/N]: ");
-    io::stdout().flush()?;
+    print::tag("confirm", &format!("{question} [y/N]"));
     let mut line = String::new();
     io::stdin().read_line(&mut line)?;
     Ok(matches!(

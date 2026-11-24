@@ -26,6 +26,7 @@
 
 mod common;
 
+use common::print;
 use common::spy::Spy;
 
 use std::sync::{Arc, Mutex};
@@ -120,12 +121,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     )
     .await?;
 
-    println!("== free plan");
-    println!(
+    print::tag("scene", "free plan");
+    print::note(&format!(
         "tools offered to the model : {:?}",
         free.triage_model.calls()[0].tools
-    );
-    println!(
+    ));
+    print::note(&format!(
         "reason given for handoff   : {:?}",
         free.reasons
             .lock()
@@ -133,13 +134,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .iter()
             .map(Value::to_string)
             .collect::<Vec<_>>()
-    );
-    println!("final agent                : {}", result.last_agent_name);
-    println!(
+    ));
+    print::note(&format!(
+        "final agent                : {}",
+        result.last_agent_name
+    ));
+    print::note(&format!(
         "answer                     : {}",
         result.final_output_as_str().unwrap_or_default()
-    );
-    println!(
+    ));
+    print::note(&format!(
         "what Refunds received      : {}",
         free.refunds_model
             .calls()
@@ -147,7 +151,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .map_or("(the model did not hand off)".to_string(), |c| c
                 .input
                 .to_string())
-    );
+    ));
 
     // ---- 2. Enterprise plan: the same agent, one more handoff available. ----
     let enterprise = scene()?;
@@ -157,10 +161,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         RunOptions::new().context(Customer { plan: "enterprise" }),
     )
     .await?;
-    println!("\n== enterprise plan");
-    println!(
+    print::tag("scene", "enterprise plan");
+    print::note(&format!(
         "tools offered to the model : {:?}",
         enterprise.triage_model.calls()[0].tools
-    );
+    ));
     Ok(())
 }

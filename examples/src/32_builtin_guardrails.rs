@@ -22,6 +22,8 @@
 
 mod common;
 
+use common::print;
+
 use opai_agents::guardrails::{BlockedKeywords, Guard, MaxLength, PiiRedactor, PromptInjection};
 use opai_agents::{Agent, AgentsError, RunOptions, Runner};
 
@@ -64,22 +66,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     .input_guardrail_results
                     .iter()
                     .any(|r| r.output.transformed().is_some());
-                println!(
-                    "ok      {shown}\n        -> {}{}",
-                    result.final_output_as_str().unwrap_or_default(),
-                    if rewritten {
-                        "   [input was redacted]"
-                    } else {
-                        ""
-                    }
+                print::tag(
+                    "ok",
+                    &format!(
+                        "{shown}\n-> {}{}",
+                        result.final_output_as_str().unwrap_or_default(),
+                        if rewritten {
+                            "   [input was redacted]"
+                        } else {
+                            ""
+                        }
+                    ),
                 );
             }
 
             // Refusals arrive as an error that names the guard that tripped.
             Err(AgentsError::InputGuardrailTripwire(e)) => {
-                println!(
-                    "refused {shown}\n        -> by `{}`",
-                    e.result.guardrail_name
+                print::tag(
+                    "refused",
+                    &format!("{shown}\n-> by `{}`", e.result.guardrail_name),
                 );
             }
             Err(e) => return Err(e.into()),

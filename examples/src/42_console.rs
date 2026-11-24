@@ -21,7 +21,7 @@
 //! * `CONSOLE_CONTENT=0` — send names, ids and counts only; no prompt, reply or tool payload.
 //!
 //! To read the conversation without the console, attach your own sink instead:
-//! `hub.attach(Arc::new(|event: &TranscriptEvent| println!("{}", event.to_json())))`.
+//! `hub.attach(Arc::new(|event: &TranscriptEvent| print::tag("event", &event.to_json().to_string())))`.
 
 mod common;
 
@@ -61,7 +61,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // The link's processor is what receives the spans and forwards them to the console.
     set_trace_processors(vec![link.processor()]);
-    println!("sending to the console at http://{addr}/");
+    print::tag("console", &format!("sending to http://{addr}/"));
 
     let agent = Agent::new("Ops")
         .instructions("Use get_city_metrics for every city you are asked about.")

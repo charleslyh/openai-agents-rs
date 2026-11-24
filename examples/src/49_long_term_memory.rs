@@ -36,7 +36,7 @@ use opai_agents::{
 use serde_json::json;
 
 async fn offloading() -> Result<(), Box<dyn std::error::Error>> {
-    println!("== offloaded tool outputs ==");
+    print::tag("section", "offloaded tool outputs");
     let blobs = InMemoryBlobStore::shared();
     let store = InMemorySession::shared("chat-1");
 
@@ -71,9 +71,9 @@ async fn offloading() -> Result<(), Box<dyn std::error::Error>> {
         .as_str()
         .unwrap_or_default()
         .to_string();
-    println!(
-        "history now holds:\n{}\n",
-        note.lines().take(2).collect::<Vec<_>>().join("\n")
+    print::tag_block(
+        "history now holds",
+        &note.lines().take(2).collect::<Vec<_>>().join("\n"),
     );
 
     // The model reads the part it needs: the history holds a preview and a reference, and
@@ -95,7 +95,7 @@ async fn offloading() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 async fn long_term_facts() -> Result<(), Box<dyn std::error::Error>> {
-    println!("== long-term facts ==");
+    print::tag("section", "long-term facts");
     let memory = FactMemory::new(
         InMemoryFactStore::shared(),
         Arc::new(ModelFactExtractor::new(common::model()?)),
@@ -121,10 +121,13 @@ async fn long_term_facts() -> Result<(), Box<dyn std::error::Error>> {
         with_recall(first),
     )
     .await?;
-    println!("remembered:");
-    for fact in memory.list().await? {
-        println!("  - {}", fact.text);
-    }
+    let remembered: Vec<String> = memory
+        .list()
+        .await?
+        .into_iter()
+        .map(|fact| format!("- {}", fact.text))
+        .collect();
+    print::tag_block("remembered", &remembered.join("\n"));
 
     // Conversation two, a different session: the facts are in the instructions.
     let spy = Spy::new(common::model()?);
@@ -133,13 +136,18 @@ async fn long_term_facts() -> Result<(), Box<dyn std::error::Error>> {
         .model(Arc::clone(&spy) as Arc<dyn Model>);
     let second: Arc<dyn Session> = InMemorySession::shared("chat-2");
     let result = Runner::run(&agent, "How do I read a file?", with_recall(second)).await?;
-    println!("\ninstructions of the model call in the new conversation:");
-    println!("{}", spy.calls()[0].instructions);
+    print::tag_block(
+        "instructions of the model call in the new conversation",
+        &spy.calls()[0].instructions,
+    );
     print::run_items(&result);
 
     // The user can delete what is kept.
     memory.forget_all().await?;
-    println!("\nafter forget_all: {} facts", memory.list().await?.len());
+    print::tag(
+        "forget_all",
+        &format!("{} facts left", memory.list().await?.len()),
+    );
     Ok(())
 }
 

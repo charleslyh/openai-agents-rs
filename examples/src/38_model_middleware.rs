@@ -21,6 +21,7 @@
 
 mod common;
 
+use common::print;
 use common::spy::Spy;
 
 use std::sync::Arc;
@@ -121,18 +122,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
 
     let input = "Write to alice@example.com about the invoice.";
-    println!("caller input : {input}");
+    print::user(input);
     let result = Runner::run(&agent, input, options).await?;
-    println!(
-        "agent output : {}",
-        result.final_output_as_str().unwrap_or_default()
-    );
+    print::run_items(&result);
 
     // The spy recorded the request, which is how this example can show what the model really
     // received, as opposed to what the caller passed in.
     let call = spy.calls().remove(0);
-    println!("\nwhat the model received:");
-    println!("  instructions: {}", call.instructions.replace('\n', " | "));
-    println!("  input       : {}", call.input);
+    print::tag_block(
+        "model received",
+        &format!(
+            "instructions: {}\ninput       : {}",
+            call.instructions.replace('\n', " | "),
+            call.input
+        ),
+    );
     Ok(())
 }

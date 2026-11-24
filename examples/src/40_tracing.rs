@@ -70,7 +70,7 @@ impl TracingProcessor for PrintSpans {
             .unwrap_or_else(SystemTime::now)
             .duration_since(span.started_at)
             .map_or(0, |d| d.as_millis());
-        println!("[span] {kind:<10} {name} ({ms} ms)");
+        print::tag("span", &format!("{kind:<10} {name} ({ms} ms)"));
     }
 }
 

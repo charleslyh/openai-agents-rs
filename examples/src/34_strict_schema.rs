@@ -22,6 +22,10 @@
 
 #![allow(dead_code)]
 
+mod common;
+
+use common::print;
+
 use std::collections::HashMap;
 
 use opai_agents::strict_schema::ensure_strict_json_schema;
@@ -64,8 +68,11 @@ where
     T: std::any::Any + serde::de::DeserializeOwned + JsonSchema + Send + Sync + 'static,
 {
     match AgentOutputSchema::of_with::<T>(strict) {
-        Ok(schema) => println!("{title}: ok (strict = {})", schema.is_strict_json_schema()),
-        Err(error) => println!("{title}: refused\n    {error}"),
+        Ok(schema) => print::note(&format!(
+            "{title}: ok (strict = {})",
+            schema.is_strict_json_schema()
+        )),
+        Err(error) => print::note(&format!("{title}: refused\n{error}")),
     }
 }
 
@@ -73,24 +80,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // ---- 1. The rewrite. ----
     let derived = serde_json::to_value(schemars::schema_for!(Ticket))?;
     let strict = ensure_strict_json_schema(&derived)?;
-    println!(
-        "-- derived by schemars:\n{}\n",
-        serde_json::to_string_pretty(&derived)?
+    print::tag_block(
+        "derived by schemars",
+        &serde_json::to_string_pretty(&derived)?,
     );
-    println!(
-        "-- after ensure_strict_json_schema:\n{}\n",
-        serde_json::to_string_pretty(&strict)?
+    print::tag_block(
+        "after ensure_strict_json_schema",
+        &serde_json::to_string_pretty(&strict)?,
     );
-    println!(
-        "`assignee` was optional; it is now required, and the model says null for \"nobody\".\n"
+    print::note(
+        "`assignee` was optional; it is now required, and the model says null for \"nobody\".",
     );
 
     // ---- 2. What cannot be made strict. ----
-    println!("-- a type the strict form cannot express");
+    print::tag("step", "a type the strict form cannot express");
     show::<Labelled>("HashMap<String, String> field", true);
 
     // ---- 3. The ways out. ----
-    println!("\n-- ways out");
+    print::tag("step", "ways out");
     show::<LabelledFixed>("reshape: named fields", true);
     show::<Labelled>("opt out of strict mode", false);
 
@@ -105,13 +112,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }),
         true,
     );
-    println!(
+    print::note(&format!(
         "hand-written schema: ok (strict = {})",
         custom.is_strict_json_schema()
-    );
+    ));
 
     // ---- 4. A reply that does not match is an error, not a guess. ----
-    println!("\n-- validating model replies against the Ticket schema");
+    print::tag("step", "validating model replies against the Ticket schema");
     let ticket = AgentOutputSchema::of::<Ticket>()?;
     for reply in [
         r#"{"title":"Printer on fire","priority":5,"assignee":null}"#,
@@ -119,8 +126,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         "not json at all",
     ] {
         match ticket.validate_json(reply) {
-            Ok(value) => println!("  accepted: {value}"),
-            Err(error) => println!("  rejected: {error}"),
+            Ok(value) => print::tag("accepted", &value.to_string()),
+            Err(error) => print::tag("rejected", &error.to_string()),
         }
     }
     Ok(())

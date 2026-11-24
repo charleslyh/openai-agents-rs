@@ -28,6 +28,8 @@
 
 mod common;
 
+use common::print;
+
 use std::sync::Arc;
 
 use opai_agents::{
@@ -72,14 +74,14 @@ impl ExchangeSelector for KeepSmallOnes {
 }
 
 fn show(label: &str, items: &[Value], report: &ReduceReport) {
-    println!(
+    print::note(&format!(
         "{label:<22} items {:>2}  tokens {:>5} -> {:>5}  dropped exchanges {}  summarized {}",
         items.len(),
         report.tokens_before,
         report.tokens_after,
         report.dropped_exchanges,
         report.summarized,
-    );
+    ));
 }
 
 async fn run(
@@ -102,7 +104,7 @@ async fn run(
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let items = history();
-    println!("input: {} items\n", items.len());
+    print::tag("input", &format!("{} items", items.len()));
 
     // One reducer at a time.
     run("tool output trimmer", &ToolOutputTrimmer::new(), &items).await?;
@@ -127,7 +129,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Arc::new(HeadTail::new(1, 3)),
         Arc::new(Summarize::new(summarizer).keep_recent_exchanges(2)),
     ]);
-    println!();
     run("chain of all three", &chain, &items).await?;
 
     // Mounted per model call: pass this as `RunConfig.model.input_filter`. The stored history
@@ -141,9 +142,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .trigger_items(10)
             .shared();
     session.add_items(items).await?;
-    println!(
-        "\nstored history after the session wrote it: {} items",
-        store.get_items(None).await?.len()
+    print::tag(
+        "stored",
+        &format!(
+            "history after the session wrote it: {} items",
+            store.get_items(None).await?.len()
+        ),
     );
     Ok(())
 }

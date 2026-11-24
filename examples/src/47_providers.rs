@@ -22,6 +22,8 @@
 
 mod common;
 
+use common::print;
+
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -37,7 +39,7 @@ struct Tagged {
 #[async_trait]
 impl ModelProvider for Tagged {
     async fn get_model(&self, name: Option<&str>) -> Result<Arc<dyn Model>, UserError> {
-        println!("  [{}] asked for {:?}", self.tag, name);
+        print::tag(self.tag, &format!("asked for {name:?}"));
         Ok(Arc::clone(&self.model))
     }
 }
@@ -45,21 +47,21 @@ impl ModelProvider for Tagged {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // ---- The table: what the SDK knows about third-party servers. ----
-    println!("presets (name, protocol, key variable, capabilities):");
+    print::tag("presets", "name, protocol, key variable, capabilities");
     for spec in PRESETS {
-        println!(
-            "  {:<11} {:?}  {}  {} capabilities",
+        print::note(&format!(
+            "{:<11} {:?}  {}  {} capabilities",
             spec.name,
             spec.api,
             spec.key_env.unwrap_or("(no key)"),
             spec.capabilities.supported().count()
-        );
+        ));
     }
     for name in ["deepseek-chat", "gemini-2.0-flash", "my-private-model"] {
-        println!(
-            "  `{name}` belongs to: {}",
+        print::note(&format!(
+            "`{name}` belongs to: {}",
             infer_preset(name).map_or("nobody the table knows", |spec| spec.name)
-        );
+        ));
     }
 
     // ---- A registry built by hand. ----
@@ -84,9 +86,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Capabilities::full(),
         )
         .with_default("smart")?;
-    println!(
-        "\nregistered: {}",
-        registry.names().collect::<Vec<_>>().join(", ")
+    print::tag(
+        "registered",
+        &registry.names().collect::<Vec<_>>().join(", "),
     );
     let router = registry.into_provider()?;
 
@@ -96,18 +98,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let options = RunOptions::new()
             .provider(Some(Arc::clone(&router)))
             .model(model);
-        println!("model {model}");
+        print::tag("route", model);
         let result = Runner::run(&agent, "Say hello in one word.", options).await?;
-        println!(
-            "  answer: {}",
+        print::note(&format!(
+            "answer: {}",
             result.final_output_as_str().unwrap_or_default()
-        );
+        ));
     }
 
     // An unknown prefix is an error that says what is registered, not a silent fallback.
     match router.get_model(Some("nope/some-model")).await {
-        Ok(_) => println!("\nnope/some-model: resolved (unexpected)"),
-        Err(error) => println!("\nnope/some-model: {error}"),
+        Ok(_) => print::note("nope/some-model: resolved (unexpected)"),
+        Err(error) => print::note(&format!("nope/some-model: {error}")),
     }
     Ok(())
 }

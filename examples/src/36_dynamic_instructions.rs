@@ -19,6 +19,7 @@
 
 mod common;
 
+use common::print;
 use common::spy::Spy;
 
 use std::sync::Arc;
@@ -84,10 +85,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             options = options.context(user);
         }
         let result = Runner::run(&agent, "I need help.", options).await?;
-        println!(
-            "[{label}]\n  system prompt: {}\n  reply        : {}\n",
-            spy.calls()[i].instructions,
-            result.final_output_as_str().unwrap_or_default()
+        print::tag_block(
+            label,
+            &format!(
+                "system prompt: {}\nreply        : {}",
+                spy.calls()[i].instructions,
+                result.final_output_as_str().unwrap_or_default()
+            ),
         );
     }
     Ok(())

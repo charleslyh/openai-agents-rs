@@ -24,6 +24,7 @@
 
 mod common;
 
+use common::print;
 use common::spy::Spy;
 
 use std::collections::HashMap;
@@ -75,13 +76,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // ---- Without the dependency: the run is refused before any model call. ----
     let (agent_without, spy) = agent()?;
     let outcome = Runner::run(&agent_without, "Where is my order?", RunOptions::new()).await;
-    println!("without `Orders`:");
-    println!("  model calls: {}", spy.calls().len());
-    println!(
-        "  result     : {}",
-        outcome
-            .map(|_| "ok".to_string())
-            .unwrap_or_else(|e| e.to_string())
+    print::tag_block(
+        "without `Orders`",
+        &format!(
+            "model calls: {}\nresult     : {}",
+            spy.calls().len(),
+            outcome
+                .map(|_| "ok".to_string())
+                .unwrap_or_else(|e| e.to_string())
+        ),
     );
 
     // ---- With it: one value per type, added with `.with`. ----
@@ -95,11 +98,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ])))
         .with(CallerId("u-7"));
     let result = Runner::run(&agent_with, "Where is my order?", options).await?;
-    println!("\nwith `Orders` and `CallerId`:");
-    println!("  model calls: {}", spy.calls().len());
-    println!(
-        "  answer     : {}",
-        result.final_output_as_str().unwrap_or_default()
+    print::tag_block(
+        "with `Orders` and `CallerId`",
+        &format!(
+            "model calls: {}\nanswer     : {}",
+            spy.calls().len(),
+            result.final_output_as_str().unwrap_or_default()
+        ),
     );
     Ok(())
 }
