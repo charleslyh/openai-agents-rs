@@ -41,6 +41,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // After a handoff, the agent that produced the answer is not the one you started with.
     print::note(&format!("last agent: {}", result.last_agent_name));
-    print::final_output(&result);
+    print::run_result(&result);
     Ok(())
 }

@@ -101,7 +101,7 @@ async fn offloading() -> Result<(), Box<dyn std::error::Error>> {
         "tool result the model saw: {}",
         tool_result(&model)
     ));
-    print::final_output(&result);
+    print::run_result(&result);
     Ok(())
 }
 

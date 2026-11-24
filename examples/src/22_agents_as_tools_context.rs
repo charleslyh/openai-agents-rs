@@ -108,6 +108,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let input = "Which scenes does the project have, and can the researcher see the hub?";
     print::user(input);
     let result = Runner::run(&desk, input, options).await?;
-    print::final_output(&result);
+    print::run_result(&result);
     Ok(())
 }

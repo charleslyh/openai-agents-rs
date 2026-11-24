@@ -78,7 +78,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let input = format!("Give me the city metrics for {city}.");
         print::user(&input);
         let result = Runner::run(&agent, input, options).await?;
-        print::final_output(&result);
+        print::run_result(&result);
     }
 
     // The writers are behind: ask them to catch up before the process ends.

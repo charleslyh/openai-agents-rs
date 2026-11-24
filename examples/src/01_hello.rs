@@ -29,6 +29,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let result = Runner::run(&agent, input, RunOptions::new()).await?;
     // The formatter reads the final output from the result: text, or pretty JSON for structured output.
-    print::final_output(&result);
+    print::run_result(&result);
     Ok(())
 }

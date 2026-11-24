@@ -69,6 +69,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let input = "Check warehouse inventory for widget A.";
     print::user(input);
     let result = Runner::run(&agent, input, RunOptions::default()).await?;
-    print::final_output(&result);
+    print::run_result(&result);
     Ok(())
 }

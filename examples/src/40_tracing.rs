@@ -91,6 +91,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let input = "Give me the city metrics for Berlin.";
     print::user(input);
     let result = Runner::run(&agent, input, options).await?;
-    print::final_output(&result);
+    print::run_result(&result);
     Ok(())
 }

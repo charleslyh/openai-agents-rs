@@ -53,7 +53,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let input = common::example_input("What is the capital of France?");
     print::user(&input);
     match Runner::run(&agent, input, RunOptions::default()).await {
-        Ok(result) => print::final_output(&result),
+        Ok(result) => print::run_result(&result),
         // A tripped guardrail is an error, not an answer: the caller never sees the blocked text.
         Err(AgentsError::OutputGuardrailTripwire(triggered)) => {
             let OutputGuardrailTripwireTriggered { result } = *triggered;

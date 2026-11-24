@@ -80,7 +80,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     for (label, agent) in [("mounted", &with_capability), ("by hand", &by_hand)] {
         print::note(label);
         match Runner::run(agent, input, RunOptions::new()).await {
-            Ok(result) => print::final_output(&result),
+            Ok(result) => print::run_result(&result),
             Err(e) => print::note(&e.to_string()),
         }
     }

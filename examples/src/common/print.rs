@@ -924,7 +924,7 @@ pub(crate) fn reasoning_text(item: &RunItem) -> String {
 }
 
 /// Print one item's reasoning text, if it is a reasoning item with content. Shared by full
-/// transcripts and by [`final_output`], which prints only reasoning plus the answer.
+/// transcripts and by [`run_result`], which prints only reasoning plus the answer.
 fn write_reasoning_item<W: Write>(printer: &mut Printer<W>, item: &RunItem) -> io::Result<()> {
     if let RunItem::Reasoning(_) = item {
         let text = reasoning_text(item);

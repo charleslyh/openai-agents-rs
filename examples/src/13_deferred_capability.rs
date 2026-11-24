@@ -70,7 +70,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let input = "How many customers are there? Look at the database.";
     print::user(input);
     let result = Runner::run(&agent, input, RunOptions::new()).await?;
-    print::final_output(&result);
+    print::run_result(&result);
 
     Ok(())
 }

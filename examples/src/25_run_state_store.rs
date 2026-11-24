@@ -118,6 +118,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Delete once resumed, so the same approval cannot be replayed.
     store.delete(KEY).await?;
-    print::final_output(&result);
+    print::run_result(&result);
     Ok(())
 }

@@ -66,7 +66,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         RunOptions::new().workflow_name("trace-export"),
     )
     .await?;
-    print::final_output(&result);
+    print::run_result(&result);
 
     // The writer is behind: ask it to catch up before the process ends.
     processor.force_flush();

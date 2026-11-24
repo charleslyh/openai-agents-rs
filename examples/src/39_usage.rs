@@ -30,7 +30,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let input = "Summarise what an agent SDK does.";
     print::user(input);
     let result = Runner::run(&agent, input, options).await?;
-    print::final_output(&result);
+    print::run_result(&result);
 
     // `usage` adds up every model call of the run. A run with tools makes several, so
     // `requests` can be more than one. Cached tokens are input the provider billed at a discount.

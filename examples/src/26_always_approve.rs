@@ -64,6 +64,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         result = Runner::run_state(&agent, state, RunOptions::default()).await?;
     }
 
-    print::final_output(&result);
+    print::run_result(&result);
     Ok(())
 }
