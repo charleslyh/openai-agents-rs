@@ -283,7 +283,7 @@ impl FunctionTool {
     /// The strict `parameters` schema every typed constructor and `#[function_tool]` advertises
     /// for `Args`. Public for the macro's expansion; not part of the stable API.
     #[doc(hidden)]
-    pub fn parameters_schema<Args: schemars::JsonSchema>(
+    pub fn parameters_schema<Args: schemars::JsonSchema + 'static>(
         tool_name: &str,
     ) -> Result<Value, AgentsError> {
         typed_params_schema::<Args>(tool_name)
@@ -318,7 +318,7 @@ impl FunctionTool {
                 let tool = Arc::clone(&call_tool);
                 let name = call_name.clone();
                 async move {
-                    let parsed: T::Args = serde_json::from_str(&args).map_err(|e| {
+                    let parsed: T::Args = parse_typed_args(&args).map_err(|e| {
                         AgentsError::tool_with_source(
                             format!("invalid arguments for tool `{name}`"),
                             e,
@@ -350,6 +350,8 @@ impl FunctionTool {
     ///
     /// This is what `#[function_tool]` generates for a plain function; call it directly when the
     /// macro does not fit (a closure that captures state, or parameters built at runtime).
+    /// Use `()` as `Args` for a tool with no parameters: the SDK advertises an empty object
+    /// schema and ignores the JSON the model sends for such a call.
     ///
     /// # Panics
     ///
@@ -362,7 +364,7 @@ impl FunctionTool {
         on_invoke: F,
     ) -> Self
     where
-        Args: serde::de::DeserializeOwned + schemars::JsonSchema,
+        Args: serde::de::DeserializeOwned + schemars::JsonSchema + 'static,
         F: Fn(ToolContext, Args) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<Value, AgentsError>> + Send + 'static,
     {
@@ -378,7 +380,7 @@ impl FunctionTool {
         on_invoke: F,
     ) -> Result<Self, AgentsError>
     where
-        Args: serde::de::DeserializeOwned + schemars::JsonSchema,
+        Args: serde::de::DeserializeOwned + schemars::JsonSchema + 'static,
         F: Fn(ToolContext, Args) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<Value, AgentsError>> + Send + 'static,
     {
@@ -399,7 +401,7 @@ impl FunctionTool {
         on_invoke: F,
     ) -> Self
     where
-        Args: serde::de::DeserializeOwned + schemars::JsonSchema,
+        Args: serde::de::DeserializeOwned + schemars::JsonSchema + 'static,
         F: Fn(ToolContext, Args) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<ToolOutput, AgentsError>> + Send + 'static,
     {
@@ -415,7 +417,7 @@ impl FunctionTool {
         on_invoke: F,
     ) -> Result<Self, AgentsError>
     where
-        Args: serde::de::DeserializeOwned + schemars::JsonSchema,
+        Args: serde::de::DeserializeOwned + schemars::JsonSchema + 'static,
         F: Fn(ToolContext, Args) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<ToolOutput, AgentsError>> + Send + 'static,
     {
@@ -429,7 +431,7 @@ impl FunctionTool {
             move |ctx, args| {
                 let on_invoke = Arc::clone(&on_invoke);
                 async move {
-                    let parsed: Args = serde_json::from_str(&args).map_err(|e| {
+                    let parsed: Args = parse_typed_args(&args).map_err(|e| {
                         AgentsError::tool_with_source("invalid arguments for typed tool", e)
                     })?;
                     on_invoke(ctx, parsed).await
@@ -472,9 +474,15 @@ impl Tool for FunctionTool {
 
 /// `schemars::schema_for!(Args)`, normalized to a strict schema (Python: the same conversion
 /// `#[function_tool]` runs on its generated args struct).
-pub(super) fn typed_params_schema<Args: schemars::JsonSchema>(
+pub(super) fn typed_params_schema<Args: schemars::JsonSchema + 'static>(
     tool_name: &str,
 ) -> Result<Value, AgentsError> {
+    // `()` means a parameterless tool. schemars describes it as `{"type": "null"}`, which a
+    // model cannot call with the `{}` it sends for an empty object; advertise the same schema
+    // the macro generates for a function without arguments instead.
+    if std::any::TypeId::of::<Args>() == std::any::TypeId::of::<()>() {
+        return Ok(crate::strict_schema::empty_schema());
+    }
     let raw = serde_json::to_value(schemars::schema_for!(Args)).map_err(|e| {
         UserError::new(format!(
             "tool `{tool_name}`: could not serialize the parameter JSON schema: {e}"
@@ -513,4 +521,55 @@ fn contains_ref<'a>(mut values: impl Iterator<Item = &'a Value>) -> bool {
         }
     }
     values.any(walk)
+}
+
+/// Parse one call's arguments into `Args`.
+///
+/// `()` means "no parameters": models send `{}` (and some gateways an empty string) for a
+/// parameterless tool, but serde only deserializes a unit from `null`. Skip the JSON in that
+/// case; for every other argument type, an empty string is an implicit `{}`.
+fn parse_typed_args<Args: serde::de::DeserializeOwned + 'static>(
+    arguments: &str,
+) -> Result<Args, serde_json::Error> {
+    let text = if std::any::TypeId::of::<Args>() == std::any::TypeId::of::<()>() {
+        "null"
+    } else if arguments.trim().is_empty() {
+        "{}"
+    } else {
+        arguments
+    };
+    serde_json::from_str(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_unit_argument_type_advertises_an_empty_object_schema() {
+        assert_eq!(
+            typed_params_schema::<()>("noop").unwrap(),
+            crate::strict_schema::empty_schema()
+        );
+    }
+
+    #[test]
+    fn unit_arguments_ignore_the_models_json() {
+        for arguments in ["{}", "", "null", "{\"unexpected\":1}"] {
+            assert_eq!(parse_typed_args::<()>(arguments).unwrap(), ());
+        }
+    }
+
+    #[test]
+    fn other_argument_types_keep_parsing_the_json() {
+        assert_eq!(
+            parse_typed_args::<Value>(r#"{"city":"Paris"}"#).unwrap(),
+            serde_json::json!({"city": "Paris"})
+        );
+        assert_eq!(
+            parse_typed_args::<Value>("").unwrap(),
+            serde_json::json!({})
+        );
+        assert!(parse_typed_args::<Value>("{").is_err());
+    }
 }

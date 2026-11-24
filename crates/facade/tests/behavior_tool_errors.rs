@@ -1035,6 +1035,51 @@ async fn tool_timeout_behaviors() {
     }
 }
 
+/// A parameterless `FunctionTool::typed::<()>` must survive `{}` and empty arguments: otherwise
+/// argument parsing fails before the timeout policy ever runs.
+#[tokio::test]
+async fn a_unit_typed_tool_reaches_its_timeout() {
+    use opai_agents::ToolTimeoutBehavior;
+
+    let run = |arguments: &'static str, behavior: ToolTimeoutBehavior| async move {
+        let tool = FunctionTool::typed::<(), _, _>("sleepy", "sleeps", |_ctx, ()| async {
+            tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            Ok(json!("late"))
+        })
+        .with_timeout(0.05)
+        .with_timeout_behavior(behavior);
+        let model = Arc::new(ScriptedModel::new([
+            ModelStep::from(ItemHelpers::function_tool_call("sleepy", arguments, "c1")),
+            ModelStep::from(ItemHelpers::text_message("after")),
+        ]));
+        Runner::run(
+            &Agent::new("a").model(model).tools(vec![tool]),
+            "go",
+            RunOptions::default(),
+        )
+        .await
+    };
+
+    for arguments in ["{}", ""] {
+        let result = run(arguments, ToolTimeoutBehavior::ErrorAsResult)
+            .await
+            .expect("error as result");
+        assert_eq!(
+            tool_output_texts(&result.new_items),
+            vec!["Tool 'sleepy' timed out after 0.05 seconds."],
+            "{arguments:?}"
+        );
+    }
+
+    let err = run("{}", ToolTimeoutBehavior::RaiseException)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&err, AgentsError::ToolTimeout(t) if t.tool_name == "sleepy"),
+        "{err}"
+    );
+}
+
 /// D-027: `session_settings.limit` loads only the latest stored items, and
 /// `session_input_callback` decides the model input while only new items are saved.
 #[tokio::test]

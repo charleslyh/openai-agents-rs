@@ -278,13 +278,15 @@ impl ToolSpec {
     /// A spec whose schema comes from `Args`, the same one [`FunctionTool::typed`] advertises.
     ///
     /// Pair it with `serde_json::from_str::<Args>(&ctx.tool_arguments)` in [`Tool::call`], so the
-    /// schema the model sees and the parse the tool does cannot drift apart.
+    /// schema the model sees and the parse the tool does cannot drift apart. For `Args = ()` the
+    /// schema is an empty object: skip parsing, and treat an empty argument string as `{}` for
+    /// other argument types.
     ///
     /// # Panics
     ///
     /// When `Args` has no strict JSON schema (see [`ToolSpec::try_typed`]). That depends only on
     /// the type, so it shows up the first time the tool is built, never on a model's input.
-    pub fn typed<Args: schemars::JsonSchema>(
+    pub fn typed<Args: schemars::JsonSchema + 'static>(
         name: impl Into<String>,
         description: impl Into<String>,
     ) -> Self {
@@ -293,7 +295,7 @@ impl ToolSpec {
 
     /// [`ToolSpec::typed`] that returns an error instead of panicking when `Args` has no strict
     /// JSON schema (a bare `serde_json::Value`, a map with free-form keys, ...).
-    pub fn try_typed<Args: schemars::JsonSchema>(
+    pub fn try_typed<Args: schemars::JsonSchema + 'static>(
         name: impl Into<String>,
         description: impl Into<String>,
     ) -> Result<Self, AgentsError> {
