@@ -2,8 +2,8 @@
 //!
 //! Web demo checklist: "Tool failure recovery".
 //!
-//! `flaky_inventory` fails on its first call. A failing tool does not end the run: the error
-//! text goes back to the model, which can read it and call the tool again.
+//! `flaky_inventory` fails on its first call. A failing tool does not end the run: the failure
+//! message goes back to the model as the tool result, so it can call the tool again.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -39,18 +39,13 @@ fn flaky_inventory() -> FunctionTool {
             let calls = Arc::clone(&calls);
             async move {
                 let n = calls.fetch_add(1, Ordering::SeqCst) + 1;
-                print::tool_request(
-                    "flaky_inventory",
-                    None,
-                    &serde_json::json!({ "item": item }),
-                );
 
-                // A tool error does not end the run: the message goes back to the model as the
-                // tool result, so it can read the cause and decide to retry or give up.
+                // A tool error does not end the run: the default failure message goes back to
+                // the model as the tool result, so it can decide to retry or give up.
                 if n == 1 {
-                    return Err(AgentsError::tool(
-                        "inventory backend unavailable, try again",
-                    ));
+                    return Err(AgentsError::tool(format!(
+                        "inventory backend unavailable for {item}, try again"
+                    )));
                 }
                 Ok(json!("42 units in stock"))
             }
@@ -62,13 +57,13 @@ fn flaky_inventory() -> FunctionTool {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Ops")
         // Recovery is the model's job, so the instructions say how to react to a failure.
-        .instructions("Use flaky_inventory. If it fails, read the error and retry the call once.")
+        .instructions("Use flaky_inventory. If it fails, retry the call once.")
         .model(common::model()?)
         .tools(vec![flaky_inventory()]);
 
     let input = "Check warehouse inventory for widget A.";
     print::user(input);
     let result = Runner::run(&agent, input, RunOptions::default()).await?;
-    print::run_result(&result);
+    print::run_items(&result);
     Ok(())
 }

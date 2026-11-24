@@ -691,6 +691,10 @@ pub fn user(text: &str) {
 /// any handoff. The answer comes from the run: `final_output_as_str()` for plain text, pretty JSON
 /// for structured output, and nothing for an interrupted run's `null`. Reasoning items from
 /// `new_items` are printed before it, so examples that show only the answer still print thinking.
+///
+/// Do not mix this with tool-local `tool_request` / `tool_respond` calls: those print during the
+/// run, while this prints afterwards, so requests and responses end up separated and every block
+/// keeps turn 1. For a full transcript with tool calls and turn numbers, use [`run_items`].
 pub fn run_result(result: &RunResult) {
     let output = match result.final_output_as_str() {
         Some(text) => text.to_string(),
