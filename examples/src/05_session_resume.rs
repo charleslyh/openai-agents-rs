@@ -28,32 +28,20 @@ use opai_agents::{FileSession, InMemorySession, Session, SqliteSession};
 
 const SESSION_ID: &str = "demo";
 
-/// Create the session handle and describe where it lives.
-///
-/// The only backend-specific code in this example, plus the one place that clears storage:
-/// `clear` keeps file/sqlite backends from replaying whatever a previous invocation left behind.
-async fn open(
-    backend: &str,
-    clear: bool,
-) -> Result<(Arc<dyn Session>, String), Box<dyn std::error::Error>> {
-    let (session, description): (Arc<dyn Session>, String) = match backend {
+/// Create the session handle; `clear` keeps file/sqlite backends from replaying an earlier run.
+async fn open(backend: &str, clear: bool) -> Result<Arc<dyn Session>, Box<dyn std::error::Error>> {
+    let session: Arc<dyn Session> = match backend {
         "file" => {
             let dir =
                 std::env::var("SESSION_DIR").unwrap_or_else(|_| "/tmp/agents-sessions".into());
-            let description = format!("backend: file, history in {dir}/{SESSION_ID}.jsonl");
-            (FileSession::shared(dir, SESSION_ID)?, description)
+            FileSession::shared(dir, SESSION_ID)?
         }
         "sqlite" => {
             let path =
                 std::env::var("DB_PATH").unwrap_or_else(|_| "/tmp/agents-sessions.db".into());
-            let description =
-                format!("backend: sqlite, database {path}, session id `{SESSION_ID}`");
-            (SqliteSession::open(SESSION_ID, path)?.shared(), description)
+            SqliteSession::open(SESSION_ID, path)?.shared()
         }
-        "memory" => (
-            InMemorySession::shared(SESSION_ID),
-            "backend: memory, gone when this handle is dropped".to_string(),
-        ),
+        "memory" => InMemorySession::shared(SESSION_ID),
         other => {
             return Err(
                 format!("unknown SESSION_BACKEND `{other}`; use file, sqlite or memory").into(),
@@ -63,7 +51,7 @@ async fn open(
     if clear {
         session.clear_session().await?;
     }
-    Ok((session, description))
+    Ok(session)
 }
 
 #[tokio::main]
@@ -82,22 +70,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// function reopens.
 async fn remember_name(backend: &str) -> Result<(), Box<dyn std::error::Error>> {
     // Fresh start: clear whatever a previous invocation stored.
-    let (session, description) = open(backend, true).await?;
-    print::note(&format!("{description}\nsession"));
+    let session = open(backend, true).await?;
     common::chat::ask(&session, "My name is Mina. Remember that.").await?;
-    print::history(&session, "stored").await?;
     Ok(())
 }
 
 /// Steps 3-4: terminate and reopen, then ask a question only the stored history can answer.
 async fn recall_name(backend: &str) -> Result<(), Box<dyn std::error::Error>> {
     // Reopen: keep the stored history.
-    let (session, description) = open(backend, false).await?;
-    print::note(&format!(
-        "terminate: session handle and agent dropped\nreopen\n{description}"
-    ));
+    let session = open(backend, false).await?;
     print::history(&session, "restored").await?;
     common::chat::ask(&session, "What is my name?").await?;
-    print::history(&session, "after").await?;
     Ok(())
 }
