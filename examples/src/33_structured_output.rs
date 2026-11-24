@@ -18,6 +18,7 @@ use common::print;
 use std::sync::Arc;
 
 use opai_agents::{Agent, AgentOutputSchema, RunOptions, Runner};
+use schemars::JsonSchema;
 use serde::Deserialize;
 
 /// The shape the model must answer with.
@@ -25,7 +26,7 @@ use serde::Deserialize;
 /// `JsonSchema` produces the schema; `Deserialize` lets the SDK validate the reply.
 // The doc comments on the fields end up in the schema, so the model reads them as the meaning of
 // each field. Write them for the model.
-#[derive(Debug, Deserialize, opai_agents::schemars::JsonSchema)]
+#[derive(Debug, Deserialize, JsonSchema)]
 struct WeatherReport {
     /// City the report is about.
     city: String,

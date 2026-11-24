@@ -27,12 +27,12 @@ use opai_agents::{
     async_trait, Agent, AgentsError, FunctionTool, RunOptions, Runner, ToolContext, ToolMeta,
     ToolResolution, TypedTool,
 };
+use schemars::JsonSchema;
+use serde::Deserialize;
 use serde_json::{json, Value};
 
 /// The arguments of one `refund_order` call.
-#[derive(opai_agents::serde::Deserialize, opai_agents::schemars::JsonSchema)]
-#[serde(crate = "opai_agents::serde")]
-#[schemars(crate = "opai_agents::schemars")]
+#[derive(Deserialize, JsonSchema)]
 struct RefundArgs {
     /// Order to refund, as shown to the customer ("A-1001").
     order_id: String,

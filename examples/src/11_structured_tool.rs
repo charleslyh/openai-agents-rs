@@ -24,11 +24,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use opai_agents::prelude::*;
 use opai_agents::{async_trait, ToolMeta, TypedTool};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 
 /// The arguments of one `refund_order` call.
-#[derive(opai_agents::serde::Deserialize, opai_agents::schemars::JsonSchema)]
-#[serde(crate = "opai_agents::serde")]
-#[schemars(crate = "opai_agents::schemars")]
+#[derive(Deserialize, JsonSchema)]
 struct RefundArgs {
     /// Order to refund, as shown to the customer ("A-1001").
     order_id: String,
@@ -37,13 +37,8 @@ struct RefundArgs {
 }
 
 /// The reasons the refund policy knows. The model must pick one.
-#[derive(
-    opai_agents::serde::Deserialize,
-    opai_agents::serde::Serialize,
-    opai_agents::schemars::JsonSchema,
-)]
-#[serde(crate = "opai_agents::serde", rename_all = "snake_case")]
-#[schemars(crate = "opai_agents::schemars")]
+#[derive(Deserialize, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
 enum RefundReason {
     /// The goods arrived broken.
     Damaged,
@@ -62,8 +57,7 @@ struct RefundTool {
 }
 
 /// What the tool answers with: a typed result instead of a loose `Value`.
-#[derive(opai_agents::serde::Serialize)]
-#[serde(crate = "opai_agents::serde")]
+#[derive(Serialize)]
 struct Refund {
     order_id: String,
     reason: RefundReason,
