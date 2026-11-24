@@ -20,7 +20,7 @@
 
 mod common;
 
-use common::print;
+use common::{paths, print};
 
 use std::sync::Arc;
 
@@ -31,14 +31,9 @@ const SESSION_ID: &str = "demo";
 /// Create the session handle; `clear` keeps file/sqlite backends from replaying an earlier run.
 async fn open(backend: &str, clear: bool) -> Result<Arc<dyn Session>, Box<dyn std::error::Error>> {
     let session: Arc<dyn Session> = match backend {
-        "file" => {
-            let dir =
-                std::env::var("SESSION_DIR").unwrap_or_else(|_| "/tmp/agents-sessions".into());
-            FileSession::shared(dir, SESSION_ID)?
-        }
+        "file" => FileSession::shared(paths::example_path("agents-sessions")?, SESSION_ID)?,
         "sqlite" => {
-            let path =
-                std::env::var("DB_PATH").unwrap_or_else(|_| "/tmp/agents-sessions.db".into());
+            let path = paths::example_path("agents-sessions.db")?;
             SqliteSession::open(SESSION_ID, path)?.shared()
         }
         "memory" => InMemorySession::shared(SESSION_ID),
