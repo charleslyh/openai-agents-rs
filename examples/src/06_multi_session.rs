@@ -56,20 +56,6 @@ fn session_for(path: &str, user: &str) -> Result<Arc<dyn Session>, Box<dyn std::
     Ok(SqliteSession::open(user, path)?.shared())
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let path = std::env::var("DB_PATH").unwrap_or_else(|_| "/tmp/agents-multi-session.db".into());
-    print::note(&format!("one database: {path}"));
-
-    clear_sessions(&path).await?;
-    run_interleaved(&path).await?;
-    show_histories(&path).await?;
-    clear_one_session(&path).await?;
-    reopen_survivors(&path).await?;
-
-    Ok(())
-}
-
 /// Start from empty histories so an earlier invocation cannot leak into this one.
 async fn clear_sessions(path: &str) -> Result<(), Box<dyn std::error::Error>> {
     for user in USERS {
@@ -132,5 +118,19 @@ async fn reopen_survivors(path: &str) -> Result<(), Box<dyn std::error::Error>> 
         print::note(user);
         common::chat::ask(&session, "Remind me: what did I tell you about myself?").await?;
     }
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let path = std::env::var("DB_PATH").unwrap_or_else(|_| "/tmp/agents-multi-session.db".into());
+    print::note(&format!("one database: {path}"));
+
+    clear_sessions(&path).await?;
+    run_interleaved(&path).await?;
+    show_histories(&path).await?;
+    clear_one_session(&path).await?;
+    reopen_survivors(&path).await?;
+
     Ok(())
 }
