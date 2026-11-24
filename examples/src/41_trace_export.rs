@@ -11,7 +11,6 @@
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example trace_export
-//! TRACE_DIR=/tmp/traces cargo run -p opai-agents-examples --example trace_export
 //! ```
 //!
 //! No key is needed: without `OPENAI_API_KEY` the offline model answers.
@@ -20,7 +19,7 @@
 
 mod common;
 
-use common::print;
+use common::{paths, print};
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -38,8 +37,8 @@ async fn get_city_metrics(city: String) -> String {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let dir = std::env::var("TRACE_DIR").unwrap_or_else(|_| "/tmp/agents-traces".into());
-    let path = std::path::PathBuf::from(&dir).join("traces.jsonl");
+    let dir = paths::example_path("agents-traces")?;
+    let path = dir.join("traces.jsonl");
 
     // A sink is where events end up. `JsonlSink` appends one JSON object per line, which `jq`,
     // a log shipper or a notebook can read. Other sinks plug in the same way.
@@ -71,8 +70,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The writer is behind: ask it to catch up before the process ends.
     processor.force_flush();
     print::note(&format!(
-        "exported to {} ({} events dropped)",
-        path.display(),
+        "trace flushed ({} events dropped)",
         processor.dropped()
     ));
 

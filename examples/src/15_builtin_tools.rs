@@ -25,7 +25,7 @@
 
 mod common;
 
-use common::print;
+use common::{paths, print};
 
 use std::sync::Arc;
 
@@ -37,7 +37,7 @@ use serde_json::json;
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // A directory the agent is allowed to read, with one file in it.
-    let dir = std::env::temp_dir().join("agents-builtin-tools");
+    let dir = paths::example_path("agents-builtin-tools")?;
     std::fs::create_dir_all(&dir)?;
     std::fs::write(dir.join("notes.txt"), "Remember to water the plants.\n")?;
 

@@ -25,7 +25,7 @@
 
 mod common;
 
-use common::print;
+use common::{paths, print};
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -53,7 +53,7 @@ fn new_agent(steps: Vec<ModelStep>) -> Agent {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let dir = std::env::var("STATE_DIR").unwrap_or_else(|_| "/tmp/agents-run-states".into());
+    let dir = paths::example_path("agents-run-states")?;
 
     // ---- Process 1: run until the approval is needed, park the run, exit. ----
     {
@@ -83,7 +83,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             )
             .await?;
         print::note(&format!(
-            "process 1: saved the run under `{KEY}` in {dir} (signed: {})",
+            "process 1: saved the run under `{KEY}` (signed: {})",
             store.is_signed()
         ));
         // The result, the agent and the model are dropped here. Only the file is left.
