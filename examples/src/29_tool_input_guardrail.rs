@@ -84,7 +84,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let input = "What is the weather in Atlantis?";
     print::user(input);
     let result = Runner::run(&agent, input, RunOptions::default()).await?;
-    print::run_result(&result);
+    print::run_items(&result);
 
     // Every guardrail decision is recorded on the result, for audit or tests.
     print::note(&format!(

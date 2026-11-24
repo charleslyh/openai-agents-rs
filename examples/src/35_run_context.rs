@@ -54,6 +54,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let input = "Which tenant am I?";
     print::user(input);
     let result = Runner::run(&agent, input, options).await?;
-    print::run_result(&result);
+    print::run_items(&result);
     Ok(())
 }

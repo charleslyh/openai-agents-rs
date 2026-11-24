@@ -135,7 +135,7 @@ async fn long_term_facts() -> Result<(), Box<dyn std::error::Error>> {
     let result = Runner::run(&agent, "How do I read a file?", with_recall(second)).await?;
     println!("\ninstructions of the model call in the new conversation:");
     println!("{}", spy.calls()[0].instructions);
-    print::run_result(&result);
+    print::run_items(&result);
 
     // The user can delete what is kept.
     memory.forget_all().await?;
