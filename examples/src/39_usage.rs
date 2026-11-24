@@ -13,6 +13,8 @@
 
 mod common;
 
+use common::print;
+
 use opai_agents::{Agent, RunOptions, Runner};
 
 #[tokio::main]
@@ -26,14 +28,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = RunOptions::new().tune(|s| s.include_usage = Some(true));
 
     let input = "Summarise what an agent SDK does.";
-    common::print::user(input);
+    print::user(input);
     let result = Runner::run(&agent, input, options).await?;
-    common::print::final_output(&result);
+    print::final_output(&result);
 
     // `usage` adds up every model call of the run. A run with tools makes several, so
     // `requests` can be more than one. Cached tokens are input the provider billed at a discount.
     let usage = &result.usage;
-    common::print::note(&format!(
+    print::note(&format!(
         "usage: {} requests, {} input tokens ({} cached), {} output tokens, {} total",
         usage.requests,
         usage.input_tokens,

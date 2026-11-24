@@ -14,6 +14,8 @@
 
 mod common;
 
+use common::print;
+
 use opai_agents::{
     Agent, FunctionTool, RunOptions, Runner, ToolGuardrailFunctionOutput, ToolInputGuardrail,
 };
@@ -38,7 +40,7 @@ fn known_city() -> ToolInputGuardrail {
         if KNOWN_CITIES.contains(&city.as_str()) {
             ToolGuardrailFunctionOutput::allow(json!({"city": city}))
         } else {
-            common::print::note(&format!("known-city rejected `{city}`"));
+            print::note(&format!("known-city rejected `{city}`"));
             ToolGuardrailFunctionOutput::reject_content(
                 format!(
                     "Blocked: unknown city. Supported cities: {}.",
@@ -80,12 +82,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // "Atlantis" is not in the list, so the guardrail rejects the call and the model has to
     // relay the error. Ask about Paris instead and the tool runs normally.
     let input = "What is the weather in Atlantis?";
-    common::print::user(input);
+    print::user(input);
     let result = Runner::run(&agent, input, RunOptions::default()).await?;
-    common::print::final_output(&result);
+    print::final_output(&result);
 
     // Every guardrail decision is recorded on the result, for audit or tests.
-    common::print::note(&format!(
+    print::note(&format!(
         "tool input guardrail results: {}",
         result.tool_input_guardrail_results.len()
     ));

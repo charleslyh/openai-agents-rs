@@ -21,11 +21,12 @@
 
 mod common;
 
+use common::print;
+use common::stream::Printer;
+
 use std::sync::{Arc, Mutex};
 
 use opai_agents::{Agent, AsToolConfig, RunOptions, Runner};
-
-use common::stream::Printer;
 
 fn translator(
     language: &str,
@@ -57,10 +58,7 @@ fn translator(
                     // A heading where a nested run starts, then its text as it arrives.
                     if *last != update.tool_call_id {
                         *last = update.tool_call_id.clone();
-                        common::print::note(&format!(
-                            "{} via {}",
-                            update.agent_name, update.tool_name
-                        ));
+                        print::note(&format!("{} via {}", update.agent_name, update.tool_name));
                     }
 
                     // Nested events are ordinary stream events, so the usual printer works on them.
@@ -88,9 +86,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ]);
 
     let input = common::example_input("Translate 'Hello, world!' to French and Spanish.");
-    common::print::user(&input);
+    print::user(&input);
     let result = Runner::run(&orchestrator, input, RunOptions::default()).await?;
 
-    common::print::final_output(&result);
+    print::final_output(&result);
     Ok(())
 }

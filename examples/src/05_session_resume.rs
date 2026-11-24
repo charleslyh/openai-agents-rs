@@ -40,6 +40,8 @@
 
 mod common;
 
+use common::print;
+
 use std::sync::Arc;
 
 use opai_agents::{FileSession, InMemorySession, Session, SqliteSession};
@@ -85,22 +87,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // A fixed example needs a fixed starting point: file/sqlite backends otherwise keep
         // whatever a previous invocation stored.
         session.clear_session().await?;
-        common::print::note(&format!("{description}\nsession"));
+        print::note(&format!("{description}\nsession"));
         common::chat::ask(&session, "My name is Mina. Remember that.").await?;
-        common::print::history(&session, "stored").await?;
+        print::history(&session, "stored").await?;
     }
 
     // Reopen the same session by creating a new handle on the same storage.
     let (session, description) = open(&backend)?;
-    common::print::note(&format!(
+    print::note(&format!(
         "terminate: session handle and agent dropped\nreopen\n{description}"
     ));
-    common::print::history(&session, "restored").await?;
+    print::history(&session, "restored").await?;
 
     // Ask a question that only the stored history can answer.
     common::chat::ask(&session, "What is my name?").await?;
 
-    common::print::history(&session, "after").await?;
+    print::history(&session, "after").await?;
 
     Ok(())
 }

@@ -12,6 +12,8 @@
 
 mod common;
 
+use common::print;
+
 use std::sync::Arc;
 
 use opai_agents::{Agent, InMemorySession, RunOptions, Runner, Session};
@@ -33,9 +35,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Passing the same session to each run is all it takes: the run loads the earlier history
         // into the model input and appends this run's items when it finishes.
         let options = RunOptions::new().session(Arc::clone(&session));
-        common::print::user(input);
+        print::user(input);
         let result = Runner::run(&agent, input, options).await?;
-        common::print::final_output(&result);
+        print::final_output(&result);
     }
     Ok(())
 }

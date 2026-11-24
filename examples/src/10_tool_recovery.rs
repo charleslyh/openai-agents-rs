@@ -13,6 +13,8 @@
 
 mod common;
 
+use common::print;
+
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 
@@ -37,7 +39,7 @@ fn flaky_inventory() -> FunctionTool {
             let calls = Arc::clone(&calls);
             async move {
                 let n = calls.fetch_add(1, Ordering::SeqCst) + 1;
-                common::print::tool_request(
+                print::tool_request(
                     "flaky_inventory",
                     None,
                     &serde_json::json!({ "item": item }),
@@ -65,8 +67,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .tools(vec![flaky_inventory()]);
 
     let input = "Check warehouse inventory for widget A.";
-    common::print::user(input);
+    print::user(input);
     let result = Runner::run(&agent, input, RunOptions::default()).await?;
-    common::print::final_output(&result);
+    print::final_output(&result);
     Ok(())
 }

@@ -16,6 +16,8 @@
 
 mod common;
 
+use common::print;
+
 use opai_agents::{
     output_guardrail, Agent, AgentsError, GuardrailFunctionOutput,
     OutputGuardrailTripwireTriggered, RunOptions, Runner,
@@ -49,13 +51,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Try `EXAMPLE_INPUT="What is the internal ops note?"` to make the guardrail trip.
     let input = common::example_input("What is the capital of France?");
-    common::print::user(&input);
+    print::user(&input);
     match Runner::run(&agent, input, RunOptions::default()).await {
-        Ok(result) => common::print::final_output(&result),
+        Ok(result) => print::final_output(&result),
         // A tripped guardrail is an error, not an answer: the caller never sees the blocked text.
         Err(AgentsError::OutputGuardrailTripwire(triggered)) => {
             let OutputGuardrailTripwireTriggered { result } = *triggered;
-            common::print::note(&format!(
+            print::note(&format!(
                 "answer withheld by output guardrail `{}`",
                 result.guardrail_name
             ));

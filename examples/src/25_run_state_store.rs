@@ -25,6 +25,8 @@
 
 mod common;
 
+use common::print;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -71,7 +73,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         assert!(result.is_interrupted(), "the refund must wait for approval");
 
         for call in &result.interruptions {
-            common::print::tool_request(&call.tool_name, Some(&call.call_id), &call.arguments);
+            print::tool_request(&call.tool_name, Some(&call.call_id), &call.arguments);
         }
         store
             .save(
@@ -80,7 +82,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Some(Duration::from_secs(24 * 3600)),
             )
             .await?;
-        common::print::note(&format!(
+        print::note(&format!(
             "process 1: saved the run under `{KEY}` in {dir} (signed: {})",
             store.is_signed()
         ));
@@ -94,13 +96,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let Some(mut state) = store.load(KEY).await? else {
         return Err(format!("no paused run under `{KEY}` (expired or already resumed)").into());
     };
-    common::print::note(&format!(
+    print::note(&format!(
         "process 2: loaded `{KEY}`: {} pending call(s)",
         state.interruptions.len()
     ));
 
     for call in state.interruptions.clone() {
-        common::print::note(&format!("process 2: a human approves {}", call.tool_name));
+        print::note(&format!("process 2: a human approves {}", call.tool_name));
         // This is where a human's decision would be applied; the state records it.
         state.approve(&call, false);
     }
@@ -116,6 +118,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Delete once resumed, so the same approval cannot be replayed.
     store.delete(KEY).await?;
-    common::print::final_output(&result);
+    print::final_output(&result);
     Ok(())
 }

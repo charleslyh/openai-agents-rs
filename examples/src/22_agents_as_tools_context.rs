@@ -14,6 +14,8 @@
 
 mod common;
 
+use common::print;
+
 use std::sync::Arc;
 
 use opai_agents::{Agent, AsToolConfig, FunctionTool, RunOptions, Runner};
@@ -104,8 +106,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     });
 
     let input = "Which scenes does the project have, and can the researcher see the hub?";
-    common::print::user(input);
+    print::user(input);
     let result = Runner::run(&desk, input, options).await?;
-    common::print::final_output(&result);
+    print::final_output(&result);
     Ok(())
 }

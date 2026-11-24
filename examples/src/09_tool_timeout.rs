@@ -16,6 +16,8 @@
 
 mod common;
 
+use common::print;
+
 use std::time::Duration;
 
 use opai_agents::{Agent, AgentsError, FunctionTool, RunOptions, Runner, ToolTimeoutBehavior};
@@ -54,12 +56,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .tools(vec![slow_report(behavior)]);
 
     let input = "Build the quarterly report.";
-    common::print::user(input);
+    print::user(input);
     match Runner::run(&agent, input, RunOptions::default()).await {
-        Ok(result) => common::print::run_items(&result),
+        Ok(result) => print::run_items(&result),
         // Only reachable with `RaiseException`; match the variant to handle it separately.
         Err(AgentsError::ToolTimeout(e)) => {
-            common::print::note(&format!("run aborted by tool timeout: {e}"))
+            print::note(&format!("run aborted by tool timeout: {e}"))
         }
         Err(e) => return Err(e.into()),
     }

@@ -22,6 +22,8 @@
 
 mod common;
 
+use common::print;
+
 use std::sync::Arc;
 
 use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
@@ -95,11 +97,11 @@ async fn offloading() -> Result<(), Box<dyn std::error::Error>> {
         RunOptions::new().session(session),
     )
     .await?;
-    common::print::note(&format!(
+    print::note(&format!(
         "tool result the model saw: {}",
         tool_result(&model)
     ));
-    common::print::final_output(&result);
+    print::final_output(&result);
     Ok(())
 }
 

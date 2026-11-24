@@ -12,6 +12,8 @@
 
 mod common;
 
+use common::print;
+
 use std::time::Duration;
 
 use opai_agents::teams::{Budget, Role, Team, TeamEvent};
@@ -46,7 +48,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tokio::spawn(async move {
         while let Ok(event) = events.recv().await {
             if let TeamEvent::MemberStateChanged { member, state } = event {
-                common::print::note(&format!("team: {member} is now {state:?}"));
+                print::note(&format!("team: {member} is now {state:?}"));
             }
         }
     });
@@ -63,13 +65,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .tools(team.tools());
 
     let input = common::example_input("Should we write our next network service in Rust or Go?");
-    common::print::user(&input);
+    print::user(&input);
     // `lead_options` connects this run to the team's shared state, so the tools above work.
     let result = Runner::run(&lead, input, team.lead_options()).await?;
-    common::print::final_output(&result);
+    print::final_output(&result);
 
     let usage = team.handle().usage();
-    common::print::note(&format!(
+    print::note(&format!(
         "teammate runs: {}, tokens: {}",
         usage.runs, usage.tokens
     ));

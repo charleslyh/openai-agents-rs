@@ -13,6 +13,8 @@
 
 mod common;
 
+use common::print;
+
 use opai_agents::{Agent, FunctionTool, RunOptions, Runner};
 
 /// The user context carried through the run.
@@ -50,8 +52,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = RunOptions::new().context(Tenant { id: "acme".into() });
 
     let input = "Which tenant am I?";
-    common::print::user(input);
+    print::user(input);
     let result = Runner::run(&agent, input, options).await?;
-    common::print::final_output(&result);
+    print::final_output(&result);
     Ok(())
 }

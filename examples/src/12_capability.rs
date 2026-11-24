@@ -12,6 +12,8 @@
 
 mod common;
 
+use common::print;
+
 use std::sync::Arc;
 
 use opai_agents::prelude::*;
@@ -74,12 +76,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .output_guardrails(MathCapability.parts().output_guardrails.clone());
 
     let input = "What is 6 times 7?";
-    common::print::user(input);
+    print::user(input);
     for (label, agent) in [("mounted", &with_capability), ("by hand", &by_hand)] {
-        common::print::note(label);
+        print::note(label);
         match Runner::run(agent, input, RunOptions::new()).await {
-            Ok(result) => common::print::final_output(&result),
-            Err(e) => common::print::note(&e.to_string()),
+            Ok(result) => print::final_output(&result),
+            Err(e) => print::note(&e.to_string()),
         }
     }
     Ok(())

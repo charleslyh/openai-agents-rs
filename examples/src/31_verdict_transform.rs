@@ -12,6 +12,8 @@
 
 mod common;
 
+use common::print;
+
 use std::sync::Arc;
 
 use opai_agents::prelude::*;
@@ -66,15 +68,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .input_guardrails(vec![redactor()]);
 
     let input = "My card is 4111 1111 1111 1111, please confirm it.";
-    common::print::user(input);
+    print::user(input);
     let result = Runner::run(&agent, input, RunOptions::new().session(session.clone())).await?;
 
-    common::print::final_output(&result);
+    print::final_output(&result);
 
     // What the session stored is redacted too: the input is only saved after the blocking
     // guardrails have run, so there was still something to replace.
     let stored = serde_json::to_string(&session.get_items(None).await?)?;
-    common::print::note(&format!("session: {stored}"));
+    print::note(&format!("session: {stored}"));
     assert!(
         !stored.contains("4111 1111"),
         "the card number must not be stored"

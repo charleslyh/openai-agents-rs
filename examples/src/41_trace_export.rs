@@ -20,6 +20,8 @@
 
 mod common;
 
+use common::print;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -57,18 +59,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .tools(vec![get_city_metrics()]);
 
     let input = "Give me the city metrics for Berlin.";
-    common::print::user(input);
+    print::user(input);
     let result = Runner::run(
         &agent,
         input,
         RunOptions::new().workflow_name("trace-export"),
     )
     .await?;
-    common::print::final_output(&result);
+    print::final_output(&result);
 
     // The writer is behind: ask it to catch up before the process ends.
     processor.force_flush();
-    common::print::note(&format!(
+    print::note(&format!(
         "exported to {} ({} events dropped)",
         path.display(),
         processor.dropped()

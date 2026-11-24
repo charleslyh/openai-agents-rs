@@ -25,6 +25,8 @@
 
 mod common;
 
+use common::print;
+
 use std::time::Duration;
 
 use opai_agents::observability::{ConsoleLink, LinkConfig, TranscriptHub};
@@ -74,14 +76,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .workflow_name(run_id.clone())
             .hooks(hub.recorder(run_id.clone()));
         let input = format!("Give me the city metrics for {city}.");
-        common::print::user(&input);
+        print::user(&input);
         let result = Runner::run(&agent, input, options).await?;
-        common::print::final_output(&result);
+        print::final_output(&result);
     }
 
     // The writers are behind: ask them to catch up before the process ends.
     link.flush();
-    common::print::note(&format!(
+    print::note(&format!(
         "sent; {} events could not be delivered",
         link.dropped()
     ));

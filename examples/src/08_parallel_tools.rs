@@ -13,6 +13,8 @@
 
 mod common;
 
+use common::print;
+
 use opai_agents::{function_tool, Agent, RunOptions, Runner, ToolExecutionConfig};
 
 /// Get the weather for one city.
@@ -45,8 +47,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Each tool sleeps 500 ms: with concurrency 4 the two calls overlap, so the tool phase takes
     // about 0.5 s instead of 1 s.
     let input = "Compare the weather in Paris and Tokyo.";
-    common::print::user(input);
+    print::user(input);
     let result = Runner::run(&agent, input, options).await?;
-    common::print::run_items(&result);
+    print::run_items(&result);
     Ok(())
 }

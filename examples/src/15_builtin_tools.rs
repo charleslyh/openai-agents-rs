@@ -25,6 +25,8 @@
 
 mod common;
 
+use common::print;
+
 use std::sync::Arc;
 
 use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
@@ -57,9 +59,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .tools(tools);
 
         let input = common::example_input("What is 12.5% of 480, and what time is it in +09:00?");
-        common::print::user(&input);
+        print::user(&input);
         let result = Runner::run(&agent, input.clone(), RunOptions::new()).await?;
-        common::print::run_items(&result);
+        print::run_items(&result);
         return Ok(());
     }
 
@@ -121,7 +123,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             _ => None,
         })
         .collect();
-    let mut printer = common::print::Printer::new(result.last_agent_name.as_str());
+    let mut printer = print::Printer::new(result.last_agent_name.as_str());
     for ((name, args, why), output) in calls.iter().zip(outputs) {
         printer.tool_request(name, None, args)?;
         printer.tool_respond(name, None, output)?;

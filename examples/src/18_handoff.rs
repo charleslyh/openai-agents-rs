@@ -8,6 +8,8 @@
 
 mod common;
 
+use common::print;
+
 use std::sync::Arc;
 
 use opai_agents::{handoff, Agent, RunOptions, Runner};
@@ -34,11 +36,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .handoffs(vec![handoff(billing)]);
 
     let input = common::example_input("What do I owe on my last invoice?");
-    common::print::user(&input);
+    print::user(&input);
     let result = Runner::run(&triage, input, RunOptions::default()).await?;
 
     // After a handoff, the agent that produced the answer is not the one you started with.
-    common::print::note(&format!("last agent: {}", result.last_agent_name));
-    common::print::final_output(&result);
+    print::note(&format!("last agent: {}", result.last_agent_name));
+    print::final_output(&result);
     Ok(())
 }

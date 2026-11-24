@@ -19,6 +19,8 @@
 
 mod common;
 
+use common::print;
+
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -57,12 +59,12 @@ impl Summarizer for LoggingSummarizer {
         items: &[Value],
     ) -> Result<String, AgentsError> {
         let round = self.started.fetch_add(1, Ordering::Relaxed) + 1;
-        common::print::tag(
+        print::tag(
             "compacting",
             &format!("#{round}: {} older items", items.len()),
         );
         let notes = self.inner.summarize(previous_summary, items).await?;
-        common::print::tag_one_line("compacted", &notes);
+        print::tag_one_line("compacted", &notes);
         Ok(notes)
     }
 
@@ -102,14 +104,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "What did we talk about?",
     ] {
         let options = RunOptions::new().session(Arc::clone(&session));
-        common::print::user(input);
+        print::user(input);
         let result = Runner::run(&agent, input, options).await?;
-        common::print::run_result(&result);
+        print::run_result(&result);
 
         // A snapshot of what the store keeps. Compaction itself is reported by the summarizer
         // when it happens; this count never decides whether one occurred.
         let stored = store.get_items(None).await?.len();
-        common::print::note(&format!("stored items: {stored}"));
+        print::note(&format!("stored items: {stored}"));
     }
     Ok(())
 }

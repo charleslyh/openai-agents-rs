@@ -13,6 +13,8 @@
 
 mod common;
 
+use common::print;
+
 use std::sync::Arc;
 
 use opai_agents::{Agent, AgentOutputSchema, RunOptions, Runner};
@@ -44,15 +46,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let question = "What is the weather in Paris right now? Answer in JSON.";
 
-    common::print::user(question);
+    print::user(question);
     let result = Runner::run(&agent, question, RunOptions::default()).await?;
 
     // `final_output` is the validated JSON as a `serde_json::Value`; the formatter pretty-prints it.
-    common::print::final_output(&result);
+    print::final_output(&result);
 
     // `final_output_as` turns it into your type. This is why the example needs no parsing code.
     let report: WeatherReport = result.final_output_as::<WeatherReport>()?;
-    common::print::note(&format!(
+    print::note(&format!(
         "{}: {}°C — {}",
         report.city, report.celsius, report.summary
     ));

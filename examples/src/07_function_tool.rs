@@ -8,6 +8,8 @@
 
 mod common;
 
+use common::print;
+
 use opai_agents::{function_tool, Agent, RunOptions, Runner};
 
 /// Get the current weather for a city.
@@ -31,8 +33,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The transcript prints both the tool request and its response, so no printing is needed
     // inside the tool function itself.
     let input = "What's the weather in Tokyo?";
-    common::print::user(input);
+    print::user(input);
     let result = Runner::run(&agent, input, RunOptions::default()).await?;
-    common::print::run_items(&result);
+    print::run_items(&result);
     Ok(())
 }

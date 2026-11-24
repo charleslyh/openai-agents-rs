@@ -27,6 +27,8 @@
 
 mod common;
 
+use common::print;
+
 use std::sync::Arc;
 
 use opai_agents::{Session, SqliteSession};
@@ -39,7 +41,7 @@ fn session_for(path: &str, user: &str) -> Result<Arc<dyn Session>, Box<dyn std::
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = std::env::var("DB_PATH").unwrap_or_else(|_| "/tmp/agents-multi-session.db".into());
-    common::print::note(&format!("one database: {path}"));
+    print::note(&format!("one database: {path}"));
 
     let users = [("alice", "teal"), ("bob", "orange"), ("carol", "green")];
     for (user, _) in users {
@@ -47,39 +49,39 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // ---- 1 and 2. Interleaved runs: each user, then each user again. ----
-    common::print::note("interleaved sessions");
+    print::note("interleaved sessions");
     for (user, colour) in users {
         let session = session_for(&path, user)?;
         let message = format!("I am {user}. My favourite colour is {colour}.");
-        common::print::note(user);
+        print::note(user);
         common::chat::ask(&session, &message).await?;
     }
     for (user, _) in users {
         let session = session_for(&path, user)?;
-        common::print::note(user);
+        print::note(user);
         common::chat::ask(&session, "What is my favourite colour?").await?;
     }
 
-    common::print::note("what each session holds (only its own messages)");
+    print::note("what each session holds (only its own messages)");
     for (user, _) in users {
-        common::print::history(&session_for(&path, user)?, user).await?;
+        print::history(&session_for(&path, user)?, user).await?;
     }
 
     // ---- 3. Independent lifecycle. ----
-    common::print::note("clear bob's session; the others are untouched");
+    print::note("clear bob's session; the others are untouched");
     session_for(&path, "bob")?.clear_session().await?;
     let mut lines = Vec::new();
     for (user, _) in users {
         let items = session_for(&path, user)?.get_items(None).await?.len();
         lines.push(format!("{user}: {items} stored items"));
     }
-    common::print::note(&lines.join("\n"));
+    print::note(&lines.join("\n"));
 
     // ---- 4. Reopen from the file: the surviving sessions continue. ----
-    common::print::note("reopen alice and carol from the file");
+    print::note("reopen alice and carol from the file");
     for user in ["alice", "carol"] {
         let session = session_for(&path, user)?;
-        common::print::note(user);
+        print::note(user);
         common::chat::ask(&session, "Remind me: what did I tell you about myself?").await?;
     }
     Ok(())

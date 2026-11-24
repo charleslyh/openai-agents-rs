@@ -14,6 +14,8 @@
 
 mod common;
 
+use common::print;
+
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -87,8 +89,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = RunOptions::new().workflow_name("tracing-example");
 
     let input = "Give me the city metrics for Berlin.";
-    common::print::user(input);
+    print::user(input);
     let result = Runner::run(&agent, input, options).await?;
-    common::print::final_output(&result);
+    print::final_output(&result);
     Ok(())
 }

@@ -10,6 +10,8 @@
 
 mod common;
 
+use common::print;
+
 use opai_agents::prelude::*;
 
 #[tokio::main]
@@ -23,10 +25,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // `Runner::run` calls the model and returns once the agent has produced its final output.
     // `RunOptions` holds per-run settings; the defaults are enough here.
     let input = "Tell me about recursion in programming.";
-    common::print::user(input);
+    print::user(input);
 
     let result = Runner::run(&agent, input, RunOptions::new()).await?;
     // The formatter reads the final output from the result: text, or pretty JSON for structured output.
-    common::print::final_output(&result);
+    print::final_output(&result);
     Ok(())
 }

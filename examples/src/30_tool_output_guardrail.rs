@@ -13,6 +13,8 @@
 
 mod common;
 
+use common::print;
+
 use opai_agents::{
     Agent, FunctionTool, RunOptions, Runner, ToolGuardrailFunctionOutput, ToolOutputGuardrail,
 };
@@ -45,7 +47,7 @@ fn pii_redactor() -> ToolOutputGuardrail {
         // `reject_content` replaces the tool result with the given text. `allow` passes the
         // original through unchanged.
         if changed {
-            common::print::note("pii-redactor redacted the tool result");
+            print::note("pii-redactor redacted the tool result");
             ToolGuardrailFunctionOutput::reject_content(
                 redacted.join(" "),
                 json!({"redacted": true}),
@@ -89,10 +91,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .tools(vec![lookup_customer()]);
 
     let input = "Look up the customer record for Alice and quote it exactly.";
-    common::print::user(input);
+    print::user(input);
     let result = Runner::run(&agent, input, RunOptions::default()).await?;
-    common::print::final_output(&result);
-    common::print::note(&format!(
+    print::final_output(&result);
+    print::note(&format!(
         "tool output guardrail results: {}",
         result.tool_output_guardrail_results.len()
     ));

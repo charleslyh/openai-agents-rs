@@ -13,6 +13,8 @@
 
 mod common;
 
+use common::print;
+
 use opai_agents::{retry_policies, Agent, ModelRetrySettings, RunOptions, Runner};
 
 #[tokio::main]
@@ -32,8 +34,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .tune(|s| s.retry = Some(ModelRetrySettings::new(2, retry_policies::network_error())));
 
     let input = "Hello!";
-    common::print::user(input);
+    print::user(input);
     let result = Runner::run(&agent, input, options).await?;
-    common::print::final_output(&result);
+    print::final_output(&result);
     Ok(())
 }

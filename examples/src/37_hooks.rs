@@ -13,6 +13,8 @@
 
 mod common;
 
+use common::print;
+
 use std::sync::Arc;
 
 use opai_agents::{Agent, AgentHooks, RunContextWrapper, RunHooks, RunOptions, Runner};
@@ -25,7 +27,7 @@ struct PrintRunHooks;
 #[async_trait::async_trait]
 impl RunHooks for PrintRunHooks {
     async fn on_agent_start(&self, _context: RunContextWrapper, agent: &Agent) {
-        common::print::note(&format!("run agent_start {}", agent.name));
+        print::note(&format!("run agent_start {}", agent.name));
     }
 
     // Called before each model call, with the system prompt and input about to be sent. A run with
@@ -37,7 +39,7 @@ impl RunHooks for PrintRunHooks {
         _system_prompt: Option<&str>,
         _input: &[serde_json::Value],
     ) {
-        common::print::note(&format!("run llm_start {}", agent.name));
+        print::note(&format!("run llm_start {}", agent.name));
     }
 
     async fn on_agent_end(
@@ -46,7 +48,7 @@ impl RunHooks for PrintRunHooks {
         agent: &Agent,
         output: &serde_json::Value,
     ) {
-        common::print::note(&format!("run agent_end {} -> {output}", agent.name));
+        print::note(&format!("run agent_end {} -> {output}", agent.name));
     }
 }
 
@@ -62,7 +64,7 @@ impl AgentHooks for PrintAgentHooks {
         agent: &Agent,
         _output: &serde_json::Value,
     ) {
-        common::print::note(&format!("agent on_end {}", agent.name));
+        print::note(&format!("agent on_end {}", agent.name));
     }
 }
 
@@ -78,8 +80,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = RunOptions::new().hooks(Arc::new(PrintRunHooks));
 
     let input = "Say hello.";
-    common::print::user(input);
+    print::user(input);
     let result = Runner::run(&agent, input, options).await?;
-    common::print::final_output(&result);
+    print::final_output(&result);
     Ok(())
 }

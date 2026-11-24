@@ -12,6 +12,8 @@
 
 mod common;
 
+use common::print;
+
 use opai_agents::{function_tool, Agent, RunOptions, Runner};
 
 /// Return how many jokes to tell (1-5).
@@ -31,7 +33,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // `run_streamed` starts the run in the background and returns a handle at once; events arrive
     // as the model produces them instead of after the whole run.
-    common::print::user("Hello");
+    print::user("Hello");
     let mut streamed = Runner::run_streamed(agent, "Hello", RunOptions::default());
 
     // The printer (see `common/stream.rs`) shows which event kinds exist: raw text deltas and

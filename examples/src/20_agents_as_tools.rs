@@ -9,6 +9,8 @@
 
 mod common;
 
+use common::print;
+
 use std::sync::Arc;
 
 use opai_agents::{Agent, AsToolConfig, ItemHelpers, RunItem, RunOptions, Runner};
@@ -71,7 +73,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .model(model);
 
     let msg = common::example_input("Translate 'Hello, world!' to French and Spanish.");
-    common::print::user(&msg);
+    print::user(&msg);
 
     let orchestrator_result = Runner::run(&orchestrator, msg, RunOptions::default()).await?;
 
@@ -80,7 +82,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let RunItem::Message(m) = item {
             let text = ItemHelpers::text_message_output(m);
             if !text.is_empty() {
-                common::print::note(&format!("translation step: {text}"));
+                print::note(&format!("translation step: {text}"));
             }
         }
     }
@@ -98,6 +100,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let synthesizer_result = Runner::run(&synthesizer, synth_input, RunOptions::default()).await?;
 
-    common::print::final_output(&synthesizer_result);
+    print::final_output(&synthesizer_result);
     Ok(())
 }

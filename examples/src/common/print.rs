@@ -31,10 +31,10 @@
 //! default) with a matching continuation indent, so terminal wrapping cannot push the text back
 //! to column zero; [`Printer::wrap_width`] overrides it.
 //!
-//! [`Printer`] is the stateful form used for streaming; the free functions in `common::print`
+//! [`Printer`] is the stateful form used for streaming; the free functions in `print`
 //! cover one-shot prints from places that do not own a printer (tool functions, simple
-//! `Runner::run` examples). Both use short names, so `common::print::note(..)` matches
-//! `Printer::note(..)`.
+//! `Runner::run` examples). Examples import the module as `use common::print;`, so both use
+//! short names: `print::note(..)` matches `Printer::note(..)`.
 
 use std::collections::HashMap;
 use std::io::{self, IsTerminal, Write};

@@ -15,6 +15,8 @@
 
 mod common;
 
+use common::print;
+
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -64,11 +66,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Watch the "tools offered" lines across the model calls: `query` is only offered once the
     // model has asked to load the `database` capability.
-    common::print::note("first run: the model sees the catalog, loads `database`, then queries");
+    print::note("first run: the model sees the catalog, loads `database`, then queries");
     let input = "How many customers are there? Look at the database.";
-    common::print::user(input);
+    print::user(input);
     let result = Runner::run(&agent, input, RunOptions::new()).await?;
-    common::print::final_output(&result);
+    print::final_output(&result);
 
     Ok(())
 }
