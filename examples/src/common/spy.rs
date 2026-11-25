@@ -21,6 +21,54 @@ pub struct Call {
     pub input: Value,
     /// The model settings of the call.
     pub settings: ModelSettings,
+    /// What the model answered: the output items of the response (empty until it arrives, and
+    /// when the call failed).
+    pub output: Vec<Value>,
+}
+
+impl Call {
+    /// The text of the answer, if the model wrote any.
+    pub fn text(&self) -> String {
+        self.output
+            .iter()
+            .filter(|item| item["type"] == "message")
+            .flat_map(|item| item["content"].as_array().into_iter().flatten())
+            .filter_map(|part| part["text"].as_str())
+            .collect::<Vec<_>>()
+            .join("")
+    }
+
+    /// The tools the model asked for: `(call_id, name, arguments)`.
+    pub fn tool_calls(&self) -> Vec<(String, String, String)> {
+        self.output
+            .iter()
+            .filter(|item| item["type"] == "function_call")
+            .map(|item| {
+                (
+                    item["call_id"].as_str().unwrap_or("?").to_string(),
+                    item["name"].as_str().unwrap_or("?").to_string(),
+                    item["arguments"].as_str().unwrap_or("{}").to_string(),
+                )
+            })
+            .collect()
+    }
+
+    /// The tool results this call was given: `(call_id, output)`.
+    pub fn tool_outputs(&self) -> Vec<(String, String)> {
+        self.input
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|item| item["type"] == "function_call_output")
+            .map(|item| {
+                let output = match &item["output"] {
+                    Value::String(text) => text.clone(),
+                    other => other.to_string(),
+                };
+                (item["call_id"].as_str().unwrap_or("?").to_string(), output)
+            })
+            .collect()
+    }
 }
 
 /// Records every request, then delegates to the wrapped model.
@@ -46,12 +94,19 @@ impl Spy {
 #[async_trait]
 impl Model for Spy {
     async fn get_response(&self, request: ModelRequest<'_>) -> Result<ModelResponse, ModelError> {
-        self.calls.lock().expect("calls").push(Call {
-            tools: request.tools.iter().map(|t| t.name.clone()).collect(),
-            instructions: request.system_instructions.unwrap_or_default().to_string(),
-            input: Value::Array(request.input.to_owned_items()),
-            settings: request.model_settings.clone(),
-        });
-        self.inner.get_response(request).await
+        let index = {
+            let mut calls = self.calls.lock().expect("calls");
+            calls.push(Call {
+                tools: request.tools.iter().map(|t| t.name.clone()).collect(),
+                instructions: request.system_instructions.unwrap_or_default().to_string(),
+                input: Value::Array(request.input.to_owned_items()),
+                settings: request.model_settings.clone(),
+                output: Vec::new(),
+            });
+            calls.len() - 1
+        };
+        let response = self.inner.get_response(request).await?;
+        self.calls.lock().expect("calls")[index].output = response.output.clone();
+        Ok(response)
     }
 }
