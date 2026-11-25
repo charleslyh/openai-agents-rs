@@ -3,6 +3,7 @@
 use serde_json::Value;
 
 use crate::items::RunItem;
+use crate::run_summary::RunSummary;
 
 /// Semantic stream event names for [`StreamEvent::RunItem`] (Python: `RunItemStreamEvent.name`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,4 +68,14 @@ pub enum StreamEvent {
         /// New agent name.
         agent_name: String,
     },
+    /// The run is over: always the last event of a streamed run (Rust-only, X-027).
+    ///
+    /// A consumer that only reads the event stream, such as an SSE bridge that spawned the run and
+    /// does not hold the [`RunResultStreaming`](crate::RunResultStreaming), learns here how the run
+    /// ended, what the answer was and what it cost. It is sent after the last `Err` of a failed run.
+    /// A run cancelled with [`CancelMode::Immediate`](crate::CancelMode::Immediate) gets the event
+    /// from [`RunResultStreaming::next_event`](crate::RunResultStreaming::next_event) itself, since
+    /// the run's task is gone. A nested agent-tool run has its own: it reaches the tool's stream
+    /// handler tagged with the tool call, and is never an event of the outer stream.
+    RunCompleted(Box<RunSummary>),
 }

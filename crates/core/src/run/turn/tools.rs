@@ -269,24 +269,27 @@ pub(crate) async fn execute_turn_tools(
 
 /// The run's final output when the agent's `tool_use_behavior` says one of this turn's tool
 /// results ends the run, and `None` when the model should be asked again.
+///
+/// Alongside the output, the ids of the calls whose results were used. `Custom` computes its
+/// output itself and names no call.
 pub(crate) fn tool_use_behavior_output(
     behavior: &ToolUseBehavior,
     agent: &Agent,
     tool_results: &[(FunctionTool, Value, String)],
     context: &RunContextWrapper,
-) -> Option<Value> {
+) -> Option<(Value, Vec<String>)> {
     use crate::run::tools::finalize_tool_output;
 
     match behavior {
-        ToolUseBehavior::StopOnFirstTool => tool_results
-            .first()
-            .map(|(_tool, output, _call_id)| finalize_tool_output(agent, output)),
+        ToolUseBehavior::StopOnFirstTool => tool_results.first().map(|(_tool, output, call_id)| {
+            (finalize_tool_output(agent, output), vec![call_id.clone()])
+        }),
         ToolUseBehavior::StopAtTools { stop_at_tool_names } => {
-            tool_results.iter().find_map(|(tool, output, _call_id)| {
+            tool_results.iter().find_map(|(tool, output, call_id)| {
                 stop_at_tool_names
                     .iter()
                     .any(|n| n == &tool.name)
-                    .then(|| finalize_tool_output(agent, output))
+                    .then(|| (finalize_tool_output(agent, output), vec![call_id.clone()]))
             })
         }
         ToolUseBehavior::Custom(decide) => {
@@ -299,9 +302,12 @@ pub(crate) fn tool_use_behavior_output(
                 })
                 .collect();
             let decision = decide(context, &results);
-            decision
-                .is_final_output
-                .then(|| finalize_tool_output(agent, &decision.final_output.unwrap_or(Value::Null)))
+            decision.is_final_output.then(|| {
+                (
+                    finalize_tool_output(agent, &decision.final_output.unwrap_or(Value::Null)),
+                    Vec::new(),
+                )
+            })
         }
         ToolUseBehavior::RunLlmAgain => None,
     }

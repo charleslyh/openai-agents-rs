@@ -14,6 +14,7 @@ use crate::items::{InputLike, ModelResponse, RunItem, ToolInterruptionItem};
 use crate::lifecycle::RunHooks;
 use crate::result::{InterruptSnapshot, RunResult};
 use crate::run_context::RunContextWrapper;
+use crate::run_summary::OutputOrigin;
 use crate::usage::Usage;
 
 use super::config::{resolve_blocked_message, RunConfig};
@@ -26,6 +27,8 @@ pub(crate) struct RunRecord {
     pub(crate) raw_responses: Vec<ModelResponse>,
     pub(crate) max_turns: Option<usize>,
     pub(crate) usage: Usage,
+    /// Turns the run took.
+    pub(crate) turns: usize,
 }
 
 /// The surroundings [`finalize_run`] consults while it ends the run.
@@ -36,6 +39,8 @@ pub(crate) struct FinalizeEnv<'a> {
     pub(crate) input_guardrail_results: Vec<InputGuardrailResult>,
     /// Set when the final output came from a tool, so a blocked output is withheld.
     pub(crate) tool_origin: Option<&'a RunConfig>,
+    /// Where the final output came from, recorded on the result.
+    pub(crate) origin: OutputOrigin,
     pub(crate) session_writer: Option<&'a mut SessionWriter>,
 }
 
@@ -55,6 +60,7 @@ pub(crate) async fn finalize_run(
         raw_responses,
         max_turns,
         usage,
+        turns,
     } = record;
     let FinalizeEnv {
         context,
@@ -62,6 +68,7 @@ pub(crate) async fn finalize_run(
         extra_output_guardrails,
         input_guardrail_results,
         tool_origin,
+        origin,
         session_writer,
     } = env;
     // Python closes the turn span before the run's end hooks and output guardrails.
@@ -79,6 +86,7 @@ pub(crate) async fn finalize_run(
         .cloned()
         .collect();
     let mut output_guardrail_results = Vec::new();
+    let mut rewritten_by = None;
     if !guardrails.is_empty() {
         let futs = guardrails.iter().map(|g| {
             let g = g.clone();
@@ -100,13 +108,14 @@ pub(crate) async fn finalize_run(
                 |r: &OutputGuardrailResult| &r.output,
                 |r: &OutputGuardrailResult| r.guardrail_name.as_str(),
             )?
-            .map(|(_, content)| content.clone())
+            .map(|(name, content)| (name.to_string(), content.clone()))
         } else {
             None
         };
         output_guardrail_results = results;
-        if let Some(content) = transform {
+        if let Some((name, content)) = transform {
             final_output = content;
+            rewritten_by = Some(name);
         }
         if let Some(mut result) = tripped {
             // Python (`blocked_output.py`): a final output that came from a tool is withheld, so
@@ -132,12 +141,15 @@ pub(crate) async fn finalize_run(
             raw_responses,
             max_turns,
             usage,
+            turns,
         },
         final_output,
         Arc::clone(agent),
     );
     result.input_guardrail_results = input_guardrail_results;
     result.output_guardrail_results = output_guardrail_results;
+    result.output_origin = origin;
+    result.rewritten_by = rewritten_by;
     Ok(result)
 }
 
@@ -152,6 +164,7 @@ pub(crate) fn finished_result(
         raw_responses,
         max_turns,
         usage,
+        turns,
     } = record;
     RunResult {
         input,
@@ -162,6 +175,7 @@ pub(crate) fn finished_result(
         last_agent,
         max_turns,
         usage,
+        turns,
         interruptions: Vec::new(),
         input_guardrail_results: Vec::new(),
         output_guardrail_results: Vec::new(),
@@ -169,6 +183,8 @@ pub(crate) fn finished_result(
         tool_output_guardrail_results: Vec::new(),
         reasoning_item_id_policy: None,
         is_cancelled: false,
+        output_origin: OutputOrigin::Message,
+        rewritten_by: None,
         interrupt_state: None,
     }
 }
@@ -185,6 +201,7 @@ pub(crate) fn interrupted_result(
         raw_responses,
         max_turns,
         usage,
+        turns,
     } = record;
     RunResult {
         input,
@@ -195,6 +212,7 @@ pub(crate) fn interrupted_result(
         last_agent,
         max_turns,
         usage,
+        turns,
         interruptions,
         input_guardrail_results: interrupt_state.input_guardrail_results.clone(),
         output_guardrail_results: Vec::new(),
@@ -202,6 +220,8 @@ pub(crate) fn interrupted_result(
         tool_output_guardrail_results: Vec::new(),
         reasoning_item_id_policy: None,
         is_cancelled: false,
+        output_origin: OutputOrigin::Message,
+        rewritten_by: None,
         interrupt_state: Some(interrupt_state),
     }
 }

@@ -24,6 +24,7 @@ use crate::model::{CallModelData, Model, ModelInput, ModelInputData, ModelReques
 use crate::result::{InterruptSnapshot, RunResult, StreamingSnapshot};
 use crate::run_context::RunContextWrapper;
 use crate::run_state::{ResolutionStore, RunState};
+use crate::run_summary::OutputOrigin;
 use crate::stream_events::StreamEvent;
 use crate::tracing::{agent_span, generation_span, task_span, turn_span, SpanGuard, TracingConfig};
 use crate::usage::Usage;
@@ -405,7 +406,7 @@ impl<'a> TurnLoop<'a> {
         )
         .await?;
         match exceeded {
-            Some(output) => Ok(Some(self.finish(output, false).await?)),
+            Some(output) => Ok(Some(self.finish(output, OutputOrigin::Message).await?)),
             None => Ok(None),
         }
     }
@@ -439,7 +440,9 @@ impl<'a> TurnLoop<'a> {
         )
         .await?;
         match outcome {
-            TurnOutput::Final(output) => Ok(Some(self.finish(output, false).await?)),
+            TurnOutput::Final(output) => {
+                Ok(Some(self.finish(output, OutputOrigin::Message).await?))
+            }
             TurnOutput::Again => {
                 for item in &response.output {
                     self.current_input_items
@@ -552,13 +555,16 @@ impl<'a> TurnLoop<'a> {
             return Ok(None);
         }
 
-        if let Some(output) = tool_use_behavior_output(
+        if let Some((output, call_ids)) = tool_use_behavior_output(
             &self.current_agent.tool_use_behavior,
             &self.current_agent,
             tool_results,
             &self.context,
         ) {
-            return Ok(Some(self.finish(output, true).await?));
+            return Ok(Some(
+                self.finish(output, OutputOrigin::ToolResults { call_ids })
+                    .await?,
+            ));
         }
 
         record_turn_output(
@@ -574,9 +580,13 @@ impl<'a> TurnLoop<'a> {
         Ok(None)
     }
 
-    /// End the run with `output`. `from_tool` marks an output that came from a tool, which a
-    /// blocking output guardrail withholds.
-    async fn finish(&mut self, output: Value, from_tool: bool) -> Result<RunResult, AgentsError> {
+    /// End the run with `output`. An `origin` of tool results marks an output that came from a
+    /// tool, which a blocking output guardrail withholds.
+    async fn finish(
+        &mut self,
+        output: Value,
+        origin: OutputOrigin,
+    ) -> Result<RunResult, AgentsError> {
         let record = self.take_record();
         let input_guardrail_results = std::mem::take(&mut self.input_guardrail_results);
         finalize_run(
@@ -588,7 +598,9 @@ impl<'a> TurnLoop<'a> {
                 hooks: self.options.hooks.as_ref(),
                 extra_output_guardrails: &self.options.run_config.output_guardrails,
                 input_guardrail_results,
-                tool_origin: from_tool.then_some(&self.options.run_config),
+                tool_origin: matches!(origin, OutputOrigin::ToolResults { .. })
+                    .then_some(&self.options.run_config),
+                origin,
                 session_writer: self.session_writer.as_deref_mut(),
             },
         )
@@ -654,6 +666,7 @@ impl<'a> TurnLoop<'a> {
             raw_responses: std::mem::take(&mut self.raw_responses),
             max_turns: self.max_turns,
             usage: std::mem::take(&mut self.usage),
+            turns: self.turn,
         }
     }
 }

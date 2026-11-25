@@ -14,6 +14,7 @@ use crate::model_settings::ModelSettings;
 use tokio_util::sync::CancellationToken;
 
 use crate::run_state::{ResolutionStore, RunState};
+use crate::run_summary::{FinalOutput, OutputOrigin, RunEnd, RunSummary};
 use crate::stream_events::StreamEvent;
 use crate::tool_guardrails::{ToolInputGuardrailResult, ToolOutputGuardrailResult};
 use crate::usage::Usage;
@@ -54,6 +55,12 @@ pub struct RunResult {
     /// what the run produced up to then, including the outputs of tool calls that were already
     /// running (calls that had not started carry a "cancelled" output instead).
     pub is_cancelled: bool,
+    /// Turns the run took.
+    pub(crate) turns: usize,
+    /// Where `final_output` came from.
+    pub(crate) output_origin: OutputOrigin,
+    /// The output guardrail whose transform replaced `final_output`, if one did.
+    pub(crate) rewritten_by: Option<String>,
     /// Internal snapshot used by [`Self::to_state`] when interrupted.
     pub(crate) interrupt_state: Option<InterruptSnapshot>,
 }
@@ -103,6 +110,34 @@ impl RunResult {
     /// Whether the run paused with tool calls waiting for a resolution.
     pub fn is_interrupted(&self) -> bool {
         !self.interruptions.is_empty()
+    }
+
+    /// How the run ended and what it cost: the same [`RunSummary`] a streamed run sends as its
+    /// last event.
+    ///
+    /// A returned result is [`RunEnd::Completed`], [`RunEnd::Interrupted`] or
+    /// [`RunEnd::Cancelled`]; a failed run returns its error instead, so never [`RunEnd::Failed`].
+    pub fn summary(&self) -> RunSummary {
+        let end = if self.is_interrupted() {
+            RunEnd::Interrupted {
+                interruptions: self.interruptions.clone(),
+            }
+        } else if self.is_cancelled {
+            RunEnd::Cancelled
+        } else {
+            RunEnd::Completed(FinalOutput {
+                value: self.final_output.clone(),
+                origin: self.output_origin.clone(),
+                rewritten_by: self.rewritten_by.clone(),
+            })
+        };
+        RunSummary {
+            end,
+            usage: self.usage.clone(),
+            last_agent_name: self.last_agent_name.clone(),
+            turns: self.turns,
+            last_response_id: self.last_response_id().map(str::to_owned),
+        }
     }
 
     /// Convenience: last response id.
@@ -201,6 +236,22 @@ pub struct StreamingSnapshot {
     pub is_cancelled: bool,
 }
 
+impl StreamingSnapshot {
+    /// The [`RunSummary`] of what the snapshot holds now, ending the run as `end`.
+    pub(crate) fn summary(&self, end: RunEnd) -> RunSummary {
+        RunSummary {
+            end,
+            usage: self.usage.clone(),
+            last_agent_name: self.current_agent_name.clone(),
+            turns: self.current_turn,
+            last_response_id: self
+                .raw_responses
+                .last()
+                .and_then(|r| r.response_id.clone()),
+        }
+    }
+}
+
 /// How [`RunResultStreaming::cancel`] stops a run (Python: `cancel(mode=...)`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CancelMode {
@@ -221,6 +272,8 @@ pub struct RunResultStreaming {
     task: Option<tokio::task::JoinHandle<()>>,
     cancellation: Option<CancellationToken>,
     cancel_on_drop: bool,
+    /// The `RunCompleted` of an immediate cancel: the run's task is gone, so the handle yields it.
+    pending_terminal: Option<RunSummary>,
 }
 
 impl RunResultStreaming {
@@ -237,6 +290,7 @@ impl RunResultStreaming {
             task: None,
             cancellation: None,
             cancel_on_drop: false,
+            pending_terminal: None,
         }
     }
 
@@ -282,6 +336,7 @@ impl RunResultStreaming {
                 snap.is_cancelled = true;
                 snap.is_complete = true;
                 snap.final_output = None;
+                self.pending_terminal = Some(snap.summary(RunEnd::Cancelled));
                 drop(snap);
                 // Aborting the task below drops everything it holds, but a tool that handed work
                 // to another task, or a nested run, learns of the cancel from the token.
@@ -362,9 +417,16 @@ impl RunResultStreaming {
     /// Receive the next stream event.
     ///
     /// Returns `None` when the stream is exhausted. Errors from the run loop are returned as
-    /// `Err` on the event that failed (and may also be stored on the snapshot).
+    /// `Err` on the event that failed (and may also be stored on the snapshot). The last event of a
+    /// run is [`StreamEvent::RunCompleted`].
     pub async fn next_event(&mut self) -> Option<Result<StreamEvent, AgentsError>> {
-        self.rx.recv().await
+        match self.rx.recv().await {
+            Some(event) => Some(event),
+            None => self
+                .pending_terminal
+                .take()
+                .map(|summary| Ok(StreamEvent::RunCompleted(Box::new(summary)))),
+        }
     }
 
     /// Collect all remaining events into a vector (convenience for tests).

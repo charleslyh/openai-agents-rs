@@ -47,6 +47,8 @@ use crate::error::{AgentsError, UserError};
 use crate::items::InputLike;
 use crate::result::{RunResult, RunResultStreaming, StreamingSnapshot};
 use crate::run_state::RunState;
+use crate::run_summary::{RunEnd, RunFailure};
+use crate::stream_events::StreamEvent;
 
 use agent_loop::{run_loop, LoopStart};
 
@@ -264,8 +266,8 @@ fn spawn_streamed(
                     Err(AgentsError::internal(format!("run panicked: {message}")))
                 }
             };
-        match result {
-            Ok(r) => {
+        let summary = match result {
+            Ok(mut r) => {
                 let mut s = snap
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -275,6 +277,7 @@ fn spawn_streamed(
                 let stopped_early = s.cancel_after_turn || r.is_cancelled;
                 if stopped_early {
                     s.is_cancelled = true;
+                    r.is_cancelled = true;
                 }
                 s.final_output = if r.interruptions.is_empty() && !stopped_early {
                     Some(r.final_output.clone())
@@ -283,22 +286,31 @@ fn spawn_streamed(
                 };
                 s.interruptions = r.interruptions.clone();
                 s.paused_state = r.to_state().ok();
+                let summary = r.summary();
                 s.new_items = r.new_items;
                 s.raw_responses = r.raw_responses;
                 s.usage = r.usage;
                 s.current_agent_name = r.last_agent_name;
+                drop(s);
+                summary
             }
             Err(e) => {
-                {
+                let summary = {
                     let mut s = snap
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
                     s.error = Some(e.to_string());
                     s.is_complete = true;
-                }
+                    s.summary(RunEnd::Failed(RunFailure::from_error(&e)))
+                };
                 let _ = tx.send(Err(e)).await;
+                summary
             }
-        }
+        };
+        // Last, so a consumer sees every other event first. A consumer that is gone is no error.
+        let _ = tx
+            .send(Ok(StreamEvent::RunCompleted(Box::new(summary))))
+            .await;
     });
     RunResultStreaming::new(snapshot, max_turns, rx)
         .with_task(task)
