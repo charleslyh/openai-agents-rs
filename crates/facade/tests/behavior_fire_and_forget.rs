@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{
-    Agent, FunctionTool, InMemorySession, RunItemStreamName, RunOptions, Runner, Session,
+    Agent, FunctionTool, InMemorySession, RunEnd, RunItemStreamName, RunOptions, Runner, Session,
     StreamEvent,
 };
 use tokio::sync::broadcast;
@@ -50,7 +50,9 @@ impl SessionHub {
         let mut streamed = Runner::run_streamed(agent, input, options);
         tokio::spawn(async move {
             while let Some(event) = streamed.next_event().await {
-                let Ok(event) = event else { break };
+                // An error is followed by the terminal event, which carries the failure: keep
+                // reading so that it reaches the log too.
+                let Ok(event) = event else { continue };
                 let mut state = channel.state.lock().unwrap();
                 state.log.push(event.clone());
                 if let Some(tx) = &state.tx {
@@ -158,4 +160,49 @@ async fn late_device_replays_history_after_run_finished() {
 
     assert_eq!(early.len(), late.len());
     assert!(late.iter().any(is_final_message));
+}
+
+fn ended_as(events: &[StreamEvent]) -> &'static str {
+    match events.last() {
+        Some(StreamEvent::RunCompleted(summary)) => summary.end.name(),
+        other => panic!("the log must end with the terminal event, got {other:?}"),
+    }
+}
+
+/// The terminal event is in the log, so a device that only replays it still learns how the run
+/// ended, with no handle to the run and no session lookup.
+#[tokio::test]
+async fn the_log_ends_with_the_terminal_event_for_early_and_late_devices() {
+    let hub = SessionHub::default();
+    hub.submit(InMemorySession::shared("s-terminal"), agent(), "go");
+
+    let early = hub.subscribe("s-terminal").await;
+    let late = hub.subscribe("s-terminal").await;
+
+    assert_eq!(ended_as(&early), "completed");
+    assert_eq!(ended_as(&late), "completed");
+    let Some(StreamEvent::RunCompleted(summary)) = late.last() else {
+        unreachable!()
+    };
+    let RunEnd::Completed(output) = &summary.end else {
+        panic!("expected a completed run")
+    };
+    assert_eq!(output.value, serde_json::json!("done"));
+    assert!(summary.usage.requests >= 2);
+}
+
+/// A failed run is replayed as well: the error is not in the log, the terminal event is.
+#[tokio::test]
+async fn a_failed_run_is_replayed_as_a_failed_terminal_event() {
+    let model = Arc::new(ScriptedModel::new([]));
+    let hub = SessionHub::default();
+    hub.submit(
+        InMemorySession::shared("s-failed"),
+        Agent::new("assistant").model(model),
+        "go",
+    );
+
+    let events = hub.subscribe("s-failed").await;
+
+    assert_eq!(ended_as(&events), "failed");
 }

@@ -2,7 +2,8 @@
 //!
 //! Each test names one way a tool call can end and pins the complete, ordered list of semantic
 //! events a consumer sees: which events appear, in what order, and with which output. Raw model
-//! events are left out because their count depends on the model, not on the run loop.
+//! events are left out because their count depends on the model, not on the run loop. Every
+//! sequence ends with `done:<outcome>`, the terminal event.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
@@ -36,6 +37,7 @@ fn labels(events: &[StreamEvent]) -> Vec<String> {
                 RunItem::Message(_) => format!("{}:message", name.as_str()),
                 _ => name.as_str().to_string(),
             }),
+            StreamEvent::RunCompleted(summary) => Some(format!("done:{}", summary.end.name())),
             _ => Some("<unknown>".to_string()),
         })
         .collect()
@@ -71,7 +73,8 @@ async fn a_successful_call_is_called_then_output_then_the_final_message() {
             "agent:a",
             "tool_called",
             "tool_output:ok",
-            "message_output_created:message"
+            "message_output_created:message",
+            "done:completed"
         ]
     );
     assert!(!cancelled);
@@ -103,7 +106,8 @@ async fn a_rejecting_input_guardrail_skips_the_body_and_answers_with_its_message
             "agent:a",
             "tool_called",
             "tool_output:blocked",
-            "message_output_created:message"
+            "message_output_created:message",
+            "done:completed"
         ]
     );
     assert_eq!(body_runs.load(Ordering::SeqCst), 0);
@@ -126,7 +130,8 @@ async fn an_output_guardrail_rewrites_the_output_the_consumer_sees() {
             "agent:a",
             "tool_called",
             "tool_output:[redacted]",
-            "message_output_created:message"
+            "message_output_created:message",
+            "done:completed"
         ]
     );
 }
@@ -144,7 +149,10 @@ async fn stopping_on_the_first_tool_ends_the_stream_after_its_output() {
 
     let (events, _) = collect(&agent, RunOptions::default()).await;
 
-    assert_eq!(events, ["agent:a", "tool_called", "tool_output:ok"]);
+    assert_eq!(
+        events,
+        ["agent:a", "tool_called", "tool_output:ok", "done:completed"]
+    );
     assert_eq!(model.calls().len(), 1, "the model is not asked again");
 }
 
@@ -171,8 +179,11 @@ async fn a_call_waiting_for_approval_pauses_the_stream_without_an_output() {
         .expect("the stream must end")
         .expect("a paused stream is not an error");
 
-    // The pause is reported through the result, not as a stream event.
-    assert_eq!(labels(&events), ["agent:a", "tool_called"]);
+    // The pause is a terminal event of its own, and the handle still holds the state to resume.
+    assert_eq!(
+        labels(&events),
+        ["agent:a", "tool_called", "done:interrupted"]
+    );
     assert!(streamed.is_interrupted());
     assert!(!streamed.is_cancelled());
     assert_eq!(body_runs.load(Ordering::SeqCst), 0);
@@ -199,7 +210,15 @@ async fn cancelling_after_a_call_started_still_reports_its_output() {
     let (events, cancelled) = collect(&agent, RunOptions::new().cancellation_token(token)).await;
     canceller.await.unwrap();
 
-    assert_eq!(events, ["agent:a", "tool_called", "tool_output:partial"]);
+    assert_eq!(
+        events,
+        [
+            "agent:a",
+            "tool_called",
+            "tool_output:partial",
+            "done:cancelled"
+        ]
+    );
     assert!(cancelled);
     assert_eq!(model.calls().len(), 1, "no turn starts after the cancel");
 }
@@ -235,7 +254,8 @@ async fn a_call_that_never_started_gets_a_cancelled_output_in_order() {
 
     assert!(cancelled);
     assert_eq!(&events[..3], ["agent:x", "tool_called", "tool_called"]);
-    let outputs = &events[3..];
+    assert_eq!(events.last().map(String::as_str), Some("done:cancelled"));
+    let outputs = &events[3..events.len() - 1];
     assert_eq!(outputs.len(), 2, "every call has an output: {events:?}");
     assert_eq!(outputs[0], "tool_output:a");
     assert!(outputs[1].to_lowercase().contains("cancel"), "{events:?}");

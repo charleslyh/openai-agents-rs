@@ -226,3 +226,54 @@ async fn works_under_a_streamed_outer_run() {
     );
     assert_eq!(deltas(&seen), "nested answer");
 }
+
+/// The nested run has a terminal event of its own. It reaches the handler, tagged with the tool
+/// call, and is never an event of the outer stream, whose own terminal event is the outer run's.
+#[tokio::test]
+async fn the_nested_terminal_event_goes_to_the_handler_not_the_outer_stream() {
+    use opai_agents::RunEnd;
+
+    let seen: Seen = Arc::default();
+    let helper = Agent::new("helper").model(Arc::new(ScriptedModel::new([ModelStep::from(
+        ItemHelpers::text_message("nested answer"),
+    )])));
+    let outer = Agent::new("boss")
+        .model(Arc::new(ScriptedModel::new([
+            call_helper("outer-1"),
+            ModelStep::from(ItemHelpers::text_message("outer done")),
+        ])))
+        .tools(vec![helper.as_tool(recording(&seen))]);
+
+    let mut streamed = Runner::run_streamed(outer, "go", RunOptions::default());
+    let events = streamed.collect_events().await.expect("events");
+
+    let nested = seen.lock().unwrap();
+    let Some(AgentToolStreamEvent {
+        event: StreamEvent::RunCompleted(summary),
+        tool_call_id,
+        ..
+    }) = nested.last()
+    else {
+        panic!("the handler must end with the nested terminal event")
+    };
+    assert_eq!(tool_call_id, "outer-1");
+    assert_eq!(summary.last_agent_name, "helper");
+    assert!(matches!(
+        &summary.end,
+        RunEnd::Completed(output) if output.value == serde_json::json!("nested answer")
+    ));
+
+    let terminal: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            StreamEvent::RunCompleted(summary) => Some(summary),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(terminal.len(), 1, "the outer stream has its own, once");
+    assert_eq!(terminal[0].last_agent_name, "boss");
+    assert!(matches!(
+        &terminal[0].end,
+        RunEnd::Completed(output) if output.value == serde_json::json!("outer done")
+    ));
+}
