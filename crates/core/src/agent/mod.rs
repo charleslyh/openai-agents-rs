@@ -112,10 +112,10 @@ pub enum ToolUseBehavior {
     RunLlmAgain,
     /// Stop after the first tool and use its output as final_output.
     StopOnFirstTool,
-    /// Stop when any of the named tools is called.
+    /// Stop when any of the named tools is called (Python: `{"stop_at_tool_names": [..]}`).
     StopAtTools {
         /// Tool names that finalize the run.
-        stop_at_tool_names: Vec<String>,
+        names: Vec<String>,
     },
     /// Decide with a custom function over the turn's tool results.
     Custom(ToolsToFinalOutputFn),
@@ -126,10 +126,9 @@ impl std::fmt::Debug for ToolUseBehavior {
         match self {
             Self::RunLlmAgain => f.write_str("RunLlmAgain"),
             Self::StopOnFirstTool => f.write_str("StopOnFirstTool"),
-            Self::StopAtTools { stop_at_tool_names } => f
-                .debug_struct("StopAtTools")
-                .field("stop_at_tool_names", stop_at_tool_names)
-                .finish(),
+            Self::StopAtTools { names } => {
+                f.debug_struct("StopAtTools").field("names", names).finish()
+            }
             Self::Custom(_) => f.write_str("Custom(..)"),
         }
     }

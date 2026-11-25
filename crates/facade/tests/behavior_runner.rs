@@ -154,7 +154,7 @@ async fn stop_at_named_tool() {
         .model(model.clone())
         .tools(vec![tool])
         .tool_use_behavior(ToolUseBehavior::StopAtTools {
-            stop_at_tool_names: vec!["finish".into()],
+            names: vec!["finish".into()],
         });
     let result = Runner::run(&agent, "go", RunOptions::default())
         .await

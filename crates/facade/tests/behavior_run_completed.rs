@@ -191,7 +191,7 @@ async fn stopping_at_a_named_tool_names_that_tools_call() {
             FunctionTool::constant("submit", "s", "42"),
         ])
         .tool_use_behavior(ToolUseBehavior::StopAtTools {
-            stop_at_tool_names: vec!["submit".to_string()],
+            names: vec!["submit".to_string()],
         });
     let sent = run(agent).await;
 

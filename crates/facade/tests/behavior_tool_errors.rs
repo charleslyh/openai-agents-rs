@@ -1824,7 +1824,7 @@ async fn blocked_tool_output_is_withheld_from_the_session_too() {
             ModelStep::from(call("secret", "c1")),
         ],
         ToolUseBehavior::StopAtTools {
-            stop_at_tool_names: vec!["secret".into()],
+            names: vec!["secret".into()],
         },
         RunConfig::default(),
     )

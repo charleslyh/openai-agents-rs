@@ -284,9 +284,9 @@ pub(crate) fn tool_use_behavior_output(
         ToolUseBehavior::StopOnFirstTool => tool_results.first().map(|(_tool, output, call_id)| {
             (finalize_tool_output(agent, output), vec![call_id.clone()])
         }),
-        ToolUseBehavior::StopAtTools { stop_at_tool_names } => {
+        ToolUseBehavior::StopAtTools { names } => {
             tool_results.iter().find_map(|(tool, output, call_id)| {
-                stop_at_tool_names
+                names
                     .iter()
                     .any(|n| n == &tool.name)
                     .then(|| (finalize_tool_output(agent, output), vec![call_id.clone()]))

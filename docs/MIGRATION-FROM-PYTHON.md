@@ -14,6 +14,7 @@ The full support matrix is [COMPAT.md](./COMPAT.md); the reasoning behind each d
 | `Agent(name=..., instructions=..., tools=..., handoffs=..., model=..., model_settings=..., output_type=..., hooks=...)` | `Agent::new(name).instructions(..).tools(..).handoffs(..).model(..).model_settings(..).output_type(..).hooks(..)` |
 | `Runner.run(agent, input)` | `Runner::run(&agent, input, RunOptions::default()).await` |
 | `Runner.run_sync(...)` | `Runner::run_blocking(&agent, input, RunOptions::default())` (D-001) |
+| `tool_use_behavior={"stop_at_tool_names": ["x"]}` | `tool_use_behavior(ToolUseBehavior::StopAtTools { names: vec!["x".into()] })` (X-028); `"run_llm_again"` / `"stop_on_first_tool"` are `RunLlmAgain` / `StopOnFirstTool` |
 | `Runner.run_streamed(...)` + `async for` | `Runner::run_streamed(agent, input, opts)` + `next_event().await` |
 | `streamed.final_output`, `.context_wrapper.usage`, `.last_agent`, `.interruptions` read after the stream | `result.summary()`, the same `RunSummary` a streamed run sends as its last event, `StreamEvent::RunCompleted(summary)`: `summary.end` (`RunEnd::Completed(FinalOutput { value, origin, rewritten_by })`, `Interrupted`, `Cancelled`, `Failed`), `summary.usage`, `summary.last_agent_name` (X-027) |
 | `@function_tool` | `#[function_tool]` (schema from Rust types, doc comment = description; D-002) |

@@ -130,11 +130,12 @@ async fn report(title: &str, (agent, spy): (Agent, Arc<Spy>), options: RunOption
 
 type ExampleResult = Result<(), Box<dyn std::error::Error>>;
 
-/// Baseline for the cases below: the default behavior. The tool result goes back to the model,
-/// so the run takes two model calls and the answer is text the model wrote.
-async fn run_llm_again() -> ExampleResult {
+/// Baseline for the cases below: the default behavior. The tool result goes back to the model and
+/// the model decides when to stop, by writing the answer: two model calls, and the answer is text
+/// the model wrote.
+async fn stop_by_model() -> ExampleResult {
     report(
-        "RunLlmAgain (default): the model writes the answer",
+        "RunLlmAgain (default): the model decides when to stop",
         agent(LOOKUP_FIRST, vec![lookup()])?,
         RunOptions::new(),
         "run failed",
@@ -170,7 +171,7 @@ async fn stop_at_tools() -> ExampleResult {
         vec![lookup(), submit_answer()],
     )?;
     let agent = agent.tool_use_behavior(ToolUseBehavior::StopAtTools {
-        stop_at_tool_names: vec!["submit_answer".into()],
+        names: vec!["submit_answer".into()],
     });
     report(
         "StopAtTools [submit_answer]: `lookup` goes back to the model, `submit_answer` ends the run",
@@ -185,9 +186,9 @@ async fn stop_at_tools() -> ExampleResult {
 /// The decision depends on what the tools returned. `Custom` sees every tool result of the turn
 /// and returns either a final output (stop) or `run_llm_again` (go back to the model); the final
 /// output here is a value built from the result, not the raw tool output.
-async fn custom_behavior() -> ExampleResult {
+async fn stop_by_custom() -> ExampleResult {
     let (agent, spy) = agent(LOOKUP_FIRST, vec![lookup()])?;
-    let end_when_shipped = ToolUseBehavior::Custom(Arc::new(|_ctx, results| {
+    let stop_when_shipped = ToolUseBehavior::Custom(Arc::new(|_ctx, results| {
         match results.iter().find(|r| r.output == "shipped") {
             Some(r) => ToolsToFinalOutputResult::final_output(serde_json::json!({
                 "tool": r.tool_name,
@@ -196,13 +197,16 @@ async fn custom_behavior() -> ExampleResult {
             None => ToolsToFinalOutputResult::run_llm_again(),
         }
     }));
+    let agent = agent.tool_use_behavior(stop_when_shipped);
+
     report(
-        "Custom: end only when a result says `shipped`, with an answer you build",
-        (agent.tool_use_behavior(end_when_shipped), spy),
+        "Custom: your function decides when to stop, here on a `shipped` result",
+        (agent, spy),
         RunOptions::new(),
         "run failed",
     )
     .await;
+
     Ok(())
 }
 
@@ -234,10 +238,10 @@ async fn required_tool_choice(reset: bool) -> ExampleResult {
 #[tokio::main]
 async fn main() -> ExampleResult {
     print::tag("section", "ToolUseBehavior");
-    run_llm_again().await?;
+    stop_by_model().await?;
     stop_on_first_tool().await?;
     stop_at_tools().await?;
-    custom_behavior().await?;
+    stop_by_custom().await?;
 
     print::tag("section", "ToolChoice");
     required_tool_choice(true).await?;
