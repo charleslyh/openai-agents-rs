@@ -12,7 +12,7 @@
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash
-//! cargo run -p opai-agents-examples --example function_tool
+//! cargo run -p opai-agents-examples --example tool_cap_function
 //! ```
 
 mod common;

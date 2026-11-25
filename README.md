@@ -117,62 +117,63 @@ Ordered like the web demo's capability checklist, one knowledge point per exampl
 | 04 | `compaction` | Conversation and memory | `CompactingSession` context compaction |
 | 05 | `session_resume` | Conversation and memory | Create a session (`file` / `sqlite` / `memory`), talk, terminate, reopen and continue (Rust-only) |
 | 06 | `multi_session` | Conversation and memory | One SQLite database hosting many isolated conversations (Rust-only) |
-| 07 | `tools` | Tools | `#[function_tool]` tool loop |
-| 08 | `parallel_tools` | Tools | Parallel tool calls |
-| 09 | `tool_timeout` | Tools | Tool timeout (the timeout becomes a tool result) |
-| 10 | `tool_recovery` | Tools | Model retries after a tool failure |
-| 11 | `structured_tool` | Tools | `#[derive(ToolMeta)]` + `TypedTool`: a stateful tool type with typed arguments and a typed result (Rust-only) |
-| 12 | `capability` | Tools | `Capability`: one bundle of tools and instructions mounted on several agents (Rust-only) |
-| 13 | `deferred_capability` | Tools | `CapabilityParts::deferred`: tools stay out of the prompt until the model loads them (Rust-only) |
-| 14 | `mcp` | Tools | Local stdio MCP server with a `ToolFilter` |
-| 15 | `builtin_tools` | Tools | `opai_agents::tools`: calculator, clock, `file_read`, `web_fetch` and their built-in limits (Rust-only) |
-| 16 | `tool_use_behavior` | Tools | `ToolUseBehavior`: end the run on a tool, on named tools, or by your own rule |
-| 17 | `tool_choice` | Tools | `ToolChoice` and `reset_tool_choice`: force a tool, any tool, or one by name |
-| 18 | `extensions` | Tools | `RunOptions::with` and `FunctionTool::require`: typed dependencies checked before the first turn (Rust-only) |
-| 19 | `handoff` | Multi-agent | Multi-agent handoff |
-| 20 | `handoff_advanced` | Multi-agent | Handoff arguments, input filter, custom tool name and per-run availability |
-| 21 | `agents_as_tools` | Multi-agent | `Agent.as_tool` orchestration |
-| 22 | `agents_as_tools_stream` | Multi-agent | `AsToolConfig::on_stream`: watch a sub-agent's output while it runs |
-| 23 | `agents_as_tools_context` | Multi-agent | A nested `Agent.as_tool` run inherits the outer run's context; `inherit_context(false)` isolates it |
-| 24 | `teams` | Multi-agent | A lead and two parallel teammates with a shared task list (Rust-only) |
-| 25 | `hitl` | Safety and governance | `RunOptions::resolve_with` approvals, or the explicit `RunState` JSON resume |
-| 26 | `run_state_store` | Safety and governance | `FileRunStateStore`: park a paused run, resume it in another process; signing and expiry (Rust-only) |
-| 27 | `always_approve` | Safety and governance | Sticky `always_approve` |
-| 28 | `input_guardrail` | Safety and governance | Input guardrail tripwire |
-| 29 | `output_guardrail` | Safety and governance | Output guardrail tripwire |
-| 30 | `tool_input_guardrail` | Safety and governance | Tool input guardrail (reject a call) |
-| 31 | `tool_output_guardrail` | Safety and governance | Tool output guardrail (redact a result) |
-| 32 | `verdict_transform` | Safety and governance | `Verdict::Transform`: redact the user's input and keep going (Rust-only) |
-| 33 | `builtin_guardrails` | Safety and governance | Ready-made guardrails from `opai-agents-guardrails` (Rust-only) |
-| 34 | `structured_output` | Output and observability | `output_type` + typed `final_output_as::<T>()` |
-| 35 | `strict_schema` | Output and observability | Strict JSON schemas: the rewrite, what it refuses and the ways out |
-| 36 | `run_context` | Output and observability | `RunOptions::context` read inside a tool |
-| 37 | `dynamic_instructions` | Output and observability | Instructions generated from the run context |
-| 38 | `hooks` | Output and observability | `RunHooks` / `AgentHooks` |
-| 39 | `model_middleware` | Output and observability | `ModelMiddleware`: redact and rewrite what is sent to the model (Rust-only) |
-| 40 | `usage` | Output and observability | `RunResult::usage` |
-| 41 | `tracing` | Output and observability | Custom `TracingProcessor` |
-| 42 | `trace_export` | Output and observability | Batched console/JSONL export and metrics (Rust-only) |
-| 43 | `console` | Output and observability | Live console: spans and the conversation, in a browser (Rust-only) |
-| 44 | `cancel` | Run control | `RunResultStreaming::cancel` |
-| 45 | `settings` | Run control | `ModelSettings` temperature + retry, `max_turns` |
-| 46 | `model_retry` | Run control | `ModelRetrySettings`: policies, backoff and `retry-after` (a wrapper injects the failures) |
-| 47 | `reasoning` | Run control | Typed `Reasoning` effort/summary for either API |
-| 48 | `providers` | Run control | `ProviderRegistry`: route model names to several providers (Rust-only) |
-| 50 | `long_term_memory` | Conversation and memory | `OffloadToolOutputs` with the `read_offloaded` tool, and `FactMemorySession` + `FactRecall` (Rust-only) |
-| 49 | `context_reducers` | Conversation and memory | `ContextReducer`: rewrite, drop and summarize strategies, `ChainReducer`, your own `ExchangeSelector` (Rust-only) |
-| 51 | `tool_middleware` | Tools | `ToolMiddleware`: wrap, rewrite or short-circuit a tool call (Rust-only) |
-| 52 | `tool_policy` | Tools | `#[derive(ToolMeta)]` annotations: argument constraints, per-call approval, custom failure text (Rust-only) |
-| 53 | `fire_and_forget` | Streaming | Read only the event stream; the last event `RunCompleted` gives the outcome, final output and usage (Rust-only) |
+| 07 | `tool_cap_function` | Tools | `#[function_tool]`: a plain function becomes a tool; the tool loop |
+| 08 | `tool_cap_typed` | Tools | `FunctionTool::typed`: arguments as a type of your own (field docs, enum, optional field) and a tool built at run time |
+| 09 | `tool_cap_structured` | Tools | `#[derive(ToolMeta)]` + `TypedTool`: a stateful tool type with typed arguments and a typed result (Rust-only) |
+| 10 | `parallel_tools` | Tools | Parallel tool calls |
+| 11 | `tool_timeout` | Tools | Tool timeout (the timeout becomes a tool result) |
+| 12 | `tool_recovery` | Tools | Model retries after a tool failure |
+| 13 | `capability` | Tools | `Capability`: one bundle of tools and instructions mounted on several agents (Rust-only) |
+| 14 | `deferred_capability` | Tools | `CapabilityParts::deferred`: tools stay out of the prompt until the model loads them (Rust-only) |
+| 15 | `mcp` | Tools | Local stdio MCP server with a `ToolFilter` |
+| 16 | `builtin_tools` | Tools | `opai_agents::tools`: calculator, clock, `file_read`, `web_fetch` and their built-in limits (Rust-only) |
+| 17 | `tool_use_behavior` | Tools | `ToolUseBehavior`: end the run on a tool, on named tools, or by your own rule |
+| 18 | `tool_choice` | Tools | `ToolChoice` and `reset_tool_choice`: force a tool, any tool, or one by name |
+| 19 | `extensions` | Tools | `RunOptions::with` and `FunctionTool::require`: typed dependencies checked before the first turn (Rust-only) |
+| 20 | `handoff` | Multi-agent | Multi-agent handoff |
+| 21 | `handoff_advanced` | Multi-agent | Handoff arguments, input filter, custom tool name and per-run availability |
+| 22 | `agents_as_tools` | Multi-agent | `Agent.as_tool` orchestration |
+| 23 | `agents_as_tools_stream` | Multi-agent | `AsToolConfig::on_stream`: watch a sub-agent's output while it runs |
+| 24 | `agents_as_tools_context` | Multi-agent | A nested `Agent.as_tool` run inherits the outer run's context; `inherit_context(false)` isolates it |
+| 25 | `teams` | Multi-agent | A lead and two parallel teammates with a shared task list (Rust-only) |
+| 26 | `hitl` | Safety and governance | `RunOptions::resolve_with` approvals, or the explicit `RunState` JSON resume |
+| 27 | `run_state_store` | Safety and governance | `FileRunStateStore`: park a paused run, resume it in another process; signing and expiry (Rust-only) |
+| 28 | `always_approve` | Safety and governance | Sticky `always_approve` |
+| 29 | `input_guardrail` | Safety and governance | Input guardrail tripwire |
+| 30 | `output_guardrail` | Safety and governance | Output guardrail tripwire |
+| 31 | `tool_input_guardrail` | Safety and governance | Tool input guardrail (reject a call) |
+| 32 | `tool_output_guardrail` | Safety and governance | Tool output guardrail (redact a result) |
+| 33 | `verdict_transform` | Safety and governance | `Verdict::Transform`: redact the user's input and keep going (Rust-only) |
+| 34 | `builtin_guardrails` | Safety and governance | Ready-made guardrails from `opai-agents-guardrails` (Rust-only) |
+| 35 | `structured_output` | Output and observability | `output_type` + typed `final_output_as::<T>()` |
+| 36 | `strict_schema` | Output and observability | Strict JSON schemas: the rewrite, what it refuses and the ways out |
+| 37 | `run_context` | Output and observability | `RunOptions::context` read inside a tool |
+| 38 | `dynamic_instructions` | Output and observability | Instructions generated from the run context |
+| 39 | `hooks` | Output and observability | `RunHooks` / `AgentHooks` |
+| 40 | `model_middleware` | Output and observability | `ModelMiddleware`: redact and rewrite what is sent to the model (Rust-only) |
+| 41 | `usage` | Output and observability | `RunResult::usage` |
+| 42 | `tracing` | Output and observability | Custom `TracingProcessor` |
+| 43 | `trace_export` | Output and observability | Batched console/JSONL export and metrics (Rust-only) |
+| 44 | `console` | Output and observability | Live console: spans and the conversation, in a browser (Rust-only) |
+| 45 | `cancel` | Run control | `RunResultStreaming::cancel` |
+| 46 | `settings` | Run control | `ModelSettings` temperature + retry, `max_turns` |
+| 47 | `model_retry` | Run control | `ModelRetrySettings`: policies, backoff and `retry-after` (a wrapper injects the failures) |
+| 48 | `reasoning` | Run control | Typed `Reasoning` effort/summary for either API |
+| 49 | `providers` | Run control | `ProviderRegistry`: route model names to several providers (Rust-only) |
+| 50 | `context_reducers` | Conversation and memory | `ContextReducer`: rewrite, drop and summarize strategies, `ChainReducer`, your own `ExchangeSelector` (Rust-only) |
+| 51 | `long_term_memory` | Conversation and memory | `OffloadToolOutputs` with the `read_offloaded` tool, and `FactMemorySession` + `FactRecall` (Rust-only) |
+| 52 | `tool_middleware` | Tools | `ToolMiddleware`: wrap, rewrite or short-circuit a tool call (Rust-only) |
+| 53 | `tool_policy` | Tools | `#[derive(ToolMeta)]` annotations: argument constraints, per-call approval, custom failure text (Rust-only) |
+| 54 | `fire_and_forget` | Streaming | Read only the event stream; the last event `RunCompleted` gives the outcome, final output and usage (Rust-only) |
 
 The rest need `OPENAI_API_KEY` and `OPENAI_MODEL` in the environment; `OPENAI_BASE_URL` and
 `OPENAI_API` (`chat_completions` | `responses`) are optional.
 
 ```bash
 cargo run -p opai-agents-examples --example hello
-cargo run -p opai-agents-examples --example tools
+cargo run -p opai-agents-examples --example tool_cap_function
 
-OPENAI_API=responses cargo run -p opai-agents-examples --example tools
+OPENAI_API=responses cargo run -p opai-agents-examples --example tool_cap_function
 
 EXAMPLE_INPUT="Translate 'Hello' to French and Spanish." \
   cargo run -p opai-agents-examples --example agents_as_tools

@@ -15,7 +15,7 @@
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash
-//! cargo run -p opai-agents-examples --example structured_tool
+//! cargo run -p opai-agents-examples --example tool_cap_structured
 //! ```
 
 mod common;
