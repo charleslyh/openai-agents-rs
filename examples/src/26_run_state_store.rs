@@ -18,6 +18,10 @@
 //! by hand (say, to turn a rejection into an approval) then fails to load instead of resuming.
 //! Without the variable the store warns and writes unsigned states.
 //!
+//! Observe: Process 1 ends with the run paused and the state saved under `ticket-42`; process 2
+//!   loads it, approves, and the refund result and final answer appear. A second load of the key
+//!   finds nothing. With `AGENTS_STATE_KEY` set, editing the stored file makes loading fail.
+//!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash

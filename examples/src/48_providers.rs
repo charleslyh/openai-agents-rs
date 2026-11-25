@@ -14,6 +14,10 @@
 //! each hand out the configured model (and say which name they resolved), and one more entry that
 //! is a real HTTP provider for a local server, built but never called.
 //!
+//! Observe: Each route line names the provider that served it: the prefixed name and the unprefixed
+//!   `deepseek-chat` land on different providers, and the unknown prefix ends with an error listing
+//!   the registered names.
+//!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash

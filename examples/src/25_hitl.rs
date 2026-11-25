@@ -1,11 +1,17 @@
 //! Human-in-the-loop approvals
 //!
-//! By default the run asks for each paused call through `RunOptions::resolve_with` and carries
-//! on by itself. `HITL_MODE=persist` shows the explicit flow instead: the paused run is saved as
-//! JSON, loaded back, resolved and resumed, which is what a run that outlives the process needs.
+//! Shows how to put a human decision in front of a risky tool call:
+//! * `needs_approval` (here dynamic: only some arguments) pauses the run before the tool executes.
+//! * By default the answer comes inside the run, from the `RunOptions::resolve_with` callback.
+//! * `HITL_MODE=persist` shows the explicit flow for runs that outlive the process: save the
+//!   paused state as JSON, load it back, resolve and resume.
 //!
-//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
-//! Non-interactive: `HITL_AUTO=approve` or `HITL_AUTO=reject`.
+//! Observe: A pause on the Oakland call asking for approval (or auto-answered by `HITL_AUTO`), then
+//!   the answer after approval. Calls for other cities run without a pause. With `reject` the model
+//!   explains it was denied.
+//!
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`, `HITL_AUTO`
+//! (`approve` or `reject`, for non-interactive runs), `HITL_MODE`.
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example hitl
@@ -22,7 +28,7 @@ use std::path::Path;
 use opai_agents::prelude::*;
 
 /// Get the weather for a given city.
-// No approval needed: this tool runs freely. Only `get_temperature` below can pause the run.
+// Read-only, so it needs no approval; only `get_temperature` below can pause the run.
 #[function_tool]
 async fn get_weather(city: String) -> String {
     format!("The weather in {city} is sunny")
@@ -45,10 +51,9 @@ fn get_temperature_tool() -> FunctionTool {
             )))
         },
     )
-    // Approval can depend on the call: return true to pause for a human, false to run at once.
+    // Approval can depend on the call: true pauses for a human, false runs at once.
     .with_needs_resolution_fn(|params, _call_id| async move {
-        // Dynamic approval: only Oakland (matches Python example). The predicate sees the raw
-        // arguments, as it does before the call is made.
+        // Only Oakland needs a human; the predicate sees the raw arguments before the call is made.
         params
             .get("city")
             .and_then(|c| c.as_str())
@@ -70,14 +75,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let input = "What is the weather and temperature in Oakland?";
     print::user(input);
 
-    // Two ways to handle the same pause. The default answers inside the run with a callback.
-    // `HITL_MODE=persist` stops the run, saves it to a file and resumes it, which is the shape of
-    // a real approval flow.
+    // Two ways to handle the same pause: a callback inside the run, or stop-save-resume, which is
+    // the shape of a real approval flow.
     let result = if std::env::var("HITL_MODE").as_deref() == Ok("persist") {
         run_with_saved_state(&agent, input).await?
     } else {
-        // `resolve_with` is called for every call that needs approval, and its answer decides
-        // the call: `Run` executes it, `reject(..)` skips it and tells the model why.
+        // `reject(..)` skips the call and tells the model why; `Run` executes it.
         let options = RunOptions::new().resolve_with(|call| async move {
             print::tool_request(&call.tool_name, None, &call.arguments);
             match common::confirm("Do you approve this tool call?") {
@@ -103,7 +106,7 @@ async fn run_with_saved_state(
     while result.is_interrupted() {
         print::note("run interrupted - tool approval required");
 
-        // `to_state` captures the paused run. It is plain data, so it can be written to disk.
+        // The state is plain data, so it can be written to disk.
         let mut state = result.to_state()?;
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -113,8 +116,7 @@ async fn run_with_saved_state(
 
         print::note(&format!("loading state from {}", path.display()));
         let stored: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
-        // Rebuilding the state needs the agent, because the state refers to it by name and the
-        // agent's tools and model are not stored.
+        // The state stores the agent by name only; tools and model are supplied again here.
         state = RunState::from_json(&agent.name, stored)?;
 
         for interruption in result.interruptions.clone() {

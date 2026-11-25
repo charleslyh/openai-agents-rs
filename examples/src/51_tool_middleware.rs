@@ -7,6 +7,9 @@
 //! Here the middleware caches `get_weather`: the first call for a city reaches the tool, a repeat
 //! with the same arguments is answered from the cache (`"cached": true`) without running it.
 //!
+//! Observe: On a repeated city the second `get_weather` output carries `"cached": true` and the
+//!   tool body did not run. Different cities each reach the tool.
+//!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash

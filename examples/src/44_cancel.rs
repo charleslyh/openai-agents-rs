@@ -1,10 +1,15 @@
 //! Stop a run
 //!
-//! Web demo checklist: "Stop a run".
+//! Shows how to stop a streamed run from the caller's side with `RunResultStreaming::cancel`:
+//! * `Immediate` aborts now, mid-response.
+//! * `AfterTurn` lets the current turn (model call and its tools) finish first.
+//! * `cancel_on_drop(true)` also stops the run when the handle is dropped, so an abandoned
+//!   handle does not keep billing in the background.
 //!
-//! `RunResultStreaming::cancel` stops a streamed run. `Immediate` aborts now; `AfterTurn` lets
-//! the current turn finish first. A cancelled run has no final output. `cancel_on_drop(true)`
-//! also stops the run when the handle is dropped.
+//! A cancelled run has no final output and is not an error.
+//!
+//! Observe: The story stops after about 25 text deltas, and the last note reads `cancelled=true`,
+//!   with no final output. Without the `cancel` call the story would run to its full length.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`, `OPENAI_API`.
 //!
@@ -30,23 +35,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let input = "Write a 200 word story about a lighthouse.";
     print::user(input);
     let mut streamed = Runner::run_streamed(agent, input, RunOptions::default())
-        // Without this, dropping the handle would leave the run going in the background (and
-        // billing you). With it, abandoning the handle stops the run too.
+        // Without it, dropping the handle would leave the run going (and billing you).
         .cancel_on_drop(true);
 
     let mut printer = common::stream::Printer::text_only();
     while let Some(event) = streamed.next_event().await {
         printer.feed(&event?)?;
         if printer.text_deltas == STOP_AFTER_DELTAS {
-            // `Immediate` stops now, mid-response, and closes the event stream. `AfterTurn` lets
-            // the current turn (the model call and its tools) finish, then stops before the next.
+            // Swap in `AfterTurn` to compare: the current turn completes before the run stops.
             streamed.cancel(CancelMode::Immediate);
         }
     }
     printer.finish()?;
     let deltas = printer.text_deltas;
 
-    // A cancelled run is not an error: it ends normally and reports that it was cancelled.
+    // Cancelling ends the stream normally; check the end state rather than expecting an `Err`.
     print::note(&format!(
         "cancelled={} complete={} (after {deltas} deltas)",
         streamed.is_cancelled(),

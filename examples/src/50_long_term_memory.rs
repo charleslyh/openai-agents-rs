@@ -15,6 +15,11 @@
 //!
 //! The extractor is `ModelFactExtractor::new(model)`, which costs one model call per save.
 //!
+//! Observe: Section 1: the old bulky tool output is replaced by a preview and a reference, and
+//!   `read_offloaded` brings the needed part back. Section 2: the `[remembered]` block lists the
+//!   extracted facts, the instructions of the model call in the new conversation contain them, and
+//!   `forget_all` ends with `0 facts left`.
+//!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash

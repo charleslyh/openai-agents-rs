@@ -20,6 +20,10 @@
 //! The history is made up; the summarizer is a `ModelSummarizer`, so the two summarizing cases
 //! each make one real model call.
 //!
+//! Observe: Each case prints the number of items in and out. Rewrite keeps the count but shortens
+//!   outputs, drop lowers it while keeping tool calls with their outputs, and summarize replaces
+//!   old items with one summary. The chain should shrink most.
+//!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash

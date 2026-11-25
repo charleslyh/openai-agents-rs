@@ -1,9 +1,12 @@
 //! Usage accounting
 //!
-//! Web demo checklist: "Usage accounting".
+//! Shows how to see what a run cost: `RunResult::usage` aggregates requests and tokens across
+//! every model call of the run. Token counts only appear when the provider is asked for them
+//! (`ModelSettings::include_usage`), which is why this example requests it.
 //!
-//! `RunResult::usage` aggregates requests and tokens across the whole run. Token counts need
-//! `ModelSettings::include_usage`, which is requested here.
+//! Observe: A final `usage:` line with non-zero requests, input tokens (and how many were cached),
+//!   output tokens and a total. With tools, requests is more than one. All zeros means the provider
+//!   did not report usage.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -23,8 +26,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .instructions("Answer briefly.")
         .model(common::model()?);
 
-    // Asks the provider to report token counts. Some APIs omit them unless requested, in which
-    // case the numbers below would stay at zero. `tune` edits the model settings for this run.
+    // Some APIs omit token counts unless asked, and the numbers below would stay at zero.
     let options = RunOptions::new().tune(|s| s.include_usage = Some(true));
 
     let input = "Summarise what an agent SDK does.";
@@ -32,8 +34,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let result = Runner::run(&agent, input, options).await?;
     print::run_result(&result);
 
-    // `usage` adds up every model call of the run. A run with tools makes several, so
-    // `requests` can be more than one. Cached tokens are input the provider billed at a discount.
+    // A run with tools makes several model calls, so `requests` can exceed one.
     let usage = &result.usage;
     print::note(&format!(
         "usage: {} requests, {} input tokens ({} cached), {} output tokens, {} total",

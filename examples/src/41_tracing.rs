@@ -1,10 +1,12 @@
 //! Tracing
 //!
-//! Web demo checklist: "Tracing waterfall".
+//! Shows how to receive the structure of a run as spans (agent, turn, generation, function, ...):
+//! a custom `TracingProcessor` replaces the default exporters and gets every span as it starts
+//! and ends. Here each finished span is printed; a real one would send spans to your backend.
 //!
-//! A custom `TracingProcessor` replaces the default exporters and receives every span of the
-//! run (agent, turn, generation, function, ...). The web demo draws the same data as a
-//! waterfall; here each finished span is printed.
+//! Observe: One line per span, printed when the span ends, so children come before parents:
+//!   `generation` and `function` lines first, then `turn`, then `agent`. A tool call appears as a
+//!   `function` line between two `generation` lines.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -30,9 +32,7 @@ async fn get_city_metrics(city: String) -> String {
 }
 
 /// Prints each span as it ends.
-// A trace is the record of one run: a tree of spans, one per agent, model call, tool call,
-// guardrail or handoff. A `TracingProcessor` receives them as they start and end. Implement one
-// to send spans to your own backend.
+// A trace is one run as a tree of spans: agents, model calls, tool calls, guardrails, handoffs.
 struct PrintSpans;
 
 impl TracingProcessor for PrintSpans {
@@ -43,8 +43,7 @@ impl TracingProcessor for PrintSpans {
     fn on_span_start(&self, _span: &Span) {}
 
     fn on_span_end(&self, span: &Span) {
-        // `SpanData` says what the span measured; the `_` arm keeps this compiling when new
-        // kinds are added.
+        // The `_` arm keeps this compiling when new span kinds are added.
         let (kind, name) = match &span.data {
             SpanData::Agent { name } => ("agent", name.clone()),
             SpanData::Function { name } => ("function", name.clone()),
@@ -76,8 +75,7 @@ impl TracingProcessor for PrintSpans {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Registers the processors that receive spans: here `PrintSpans` only. This is global and
-    // meant to be called once, at start-up.
+    // Global, so call it once at start-up. Only `PrintSpans` receives spans here.
     set_trace_processors(vec![Arc::new(PrintSpans)]);
 
     let agent = Agent::new("Ops")

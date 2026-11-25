@@ -1,16 +1,15 @@
 //! Context compaction
 //!
-//! Web demo checklist: "Context compaction".
+//! Shows how to keep a long conversation within a bounded context:
+//! * `CompactingSession` wraps another session and, once the history passes a trigger, replaces
+//!   old exchanges with a model-written summary. The newest exchange(s) stay verbatim.
+//! * The agent code does not change; it only receives a different `Session`.
+//! * A logging `Summarizer` wrapper prints `[compacting]` / `[compacted]` when a compaction really
+//!   happens, so you can see when it fires. Both appear while the run is saved, before the answer.
 //!
-//! `CompactingSession` wraps a session store. Once the stored history passes a trigger, old
-//! exchanges are replaced by a model-written summary; the most recent exchanges stay word for word.
-//!
-//! A compaction is logged in two steps: `[compacting]` when the summary call starts, and
-//! `[compacted]` with the complete notes when it succeeds. Both use the `[user]` layout -- a tag
-//! header followed by an indented text block -- so nothing is folded or cut. The session calls the
-//! summarizer only when a trigger fired and there are old exchanges to fold, so these blocks mark
-//! a real compaction, not a `<conversation_summary>` marker found in the stored items after every
-//! run. They land while the run is being saved, i.e. before the answer is printed.
+//! Observe: On the third or fourth run a `[compacting]` block appears, then `[compacted]` with the
+//!   summary notes, before that run's answer. The last question is answered from the summary plus
+//!   the newest exchange. No block means the trigger was not reached.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -76,25 +75,22 @@ impl Summarizer for LoggingSummarizer {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // The same model serves two roles here: it answers the user and it writes the summaries.
-    // Use a cheaper model for `ModelSummarizer` if you like.
+    // One model plays both roles (answering and summarizing); a cheaper one would also do for
+    // the summarizer.
     let model = common::model()?;
     let agent = Agent::new("Assistant")
         .instructions("Answer in one short sentence.")
         .model(Arc::clone(&model));
 
-    // `CompactingSession` wraps any other session (the `store`) and shrinks it: when the history
-    // grows past a limit, older exchanges are replaced by a model-written summary. The agent code
-    // does not change; it just receives a different `Session`.
+    // The store holds the full history; `CompactingSession` decides when to fold it.
     let store = InMemorySession::shared("compaction-demo");
 
-    // Kept low so the compaction shows up within a few runs. The logging wrapper is the only
-    // observer: it reports the compaction itself, not a marker found in the store afterwards.
+    // The trigger is set low so a compaction shows up within four runs.
     let inner = ModelSummarizer::new(model);
     let summarizer = Arc::new(LoggingSummarizer::new(Arc::new(inner)));
     let session: Arc<dyn Session> = CompactingSession::new(store.clone(), summarizer)
         .trigger_items(6)
-        // The newest exchange(s) stay verbatim, so the model keeps exact wording where it matters.
+        // Recent turns stay word for word; only older ones are summarized.
         .keep_recent_exchanges(1)
         .shared();
 

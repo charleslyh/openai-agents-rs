@@ -1,10 +1,14 @@
 //! Tool input guardrail
 //!
-//! Web demo checklist: "Tool input guardrail".
+//! Shows how to validate what the model is about to do with one specific tool. The `known-city`
+//! guardrail runs before the `get_weather` body and sees the arguments the model chose:
+//! * `reject_content` skips the tool and gives the model a message as the tool result, so the run
+//!   carries on and the model can correct itself.
+//! * `raise_exception` would abort the run instead.
 //!
-//! `known-city` runs before the `get_weather` body and rejects cities the tool has no data
-//! for. `reject_content` replaces the call with a message for the model; the run carries on.
-//! (`raise_exception` would stop the run instead.)
+//! Observe: For Atlantis the tool output is the guardrail's rejection message and the model relays
+//!   the error; the run still succeeds. For Paris the tool runs normally. The recorded guardrail
+//!   decisions are printed last.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -23,8 +27,7 @@ use serde_json::{json, Value};
 
 const KNOWN_CITIES: [&str; 4] = ["paris", "tokyo", "london", "berlin"];
 
-// A *tool* input guardrail sees the arguments the model chose for one specific tool call, before
-// the tool runs. Use it to validate or block what the model is about to do.
+// Unlike a run-level input guardrail, this one is scoped to a single tool's arguments.
 fn known_city() -> ToolInputGuardrail {
     ToolInputGuardrail::new("known-city", |data| async move {
         let args: Value = serde_json::from_str(&data.context.tool_arguments).unwrap_or(Value::Null);
@@ -34,9 +37,7 @@ fn known_city() -> ToolInputGuardrail {
             .unwrap_or("")
             .trim()
             .to_ascii_lowercase();
-        // Three outcomes are possible: `allow` runs the tool, `reject_content` skips the tool and
-        // gives the model this message as the tool result (the run goes on), and
-        // `raise_exception` aborts the run. Rejecting lets the model correct itself.
+        // Rejecting (rather than raising) keeps the run alive so the model can explain or retry.
         if KNOWN_CITIES.contains(&city.as_str()) {
             ToolGuardrailFunctionOutput::allow(json!({"city": city}))
         } else {

@@ -5,6 +5,10 @@
 //! neither the stream handle nor `Runner`'s return value (an SSE bridge, a log writer) still
 //! learns the outcome.
 //!
+//! Observe: The `output` block, an `origin` line (`tool results [...]` here, since the tool result
+//!   is the reply), and a usage line, all printed by the reader after the last event. The writer
+//!   holds no handle, so the reader seeing them is the point.
+//!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`, `OPENAI_API`.
 //!
 //! ```bash

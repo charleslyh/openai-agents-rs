@@ -1,9 +1,13 @@
 //! Structured output (`output_type`)
 //!
-//! Declares an output type; the SDK advertises its JSON Schema to the model (Responses:
-//! `text.format`, Chat Completions: `response_format`) and validates the reply. A reply that
-//! does not match surfaces as a model behavior error, matching Python's
-//! `Agent(output_type=...)`.
+//! Shows how to get typed data from a model instead of free text:
+//! * Declaring `output_type` makes the SDK send the type's JSON Schema to the provider
+//!   (Responses: `text.format`, Chat Completions: `response_format`).
+//! * The reply is validated against the schema; a mismatch surfaces as a model behavior error.
+//! * `final_output_as` turns the validated JSON into your Rust type, so no parsing code is needed.
+//!
+//! Observe: The output is JSON in the declared shape, and the typed value printed afterwards has
+//!   the same fields. A schema mismatch would appear as an error rather than loose text.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -24,8 +28,7 @@ use serde::Deserialize;
 /// The shape the model must answer with.
 ///
 /// `JsonSchema` produces the schema; `Deserialize` lets the SDK validate the reply.
-// The doc comments on the fields end up in the schema, so the model reads them as the meaning of
-// each field. Write them for the model.
+// Field doc comments end up in the schema, so write them for the model.
 #[derive(Debug, Deserialize, JsonSchema)]
 struct WeatherReport {
     /// City the report is about.
@@ -41,8 +44,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Weather")
         .instructions("Always answer with the requested JSON object.")
         .model(common::model()?)
-        // Without `output_type` the agent answers in free text. With it, the provider is asked for
-        // JSON in this shape, and the reply is checked against the schema before it is returned.
+        // Without this the agent answers in free text.
         .output_type(Arc::new(AgentOutputSchema::of::<WeatherReport>()?));
 
     let question = "What is the weather in Paris right now? Answer in JSON.";
@@ -50,10 +52,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     print::user(question);
     let result = Runner::run(&agent, question, RunOptions::default()).await?;
 
-    // `final_output` is the validated JSON as a `serde_json::Value`; the formatter pretty-prints it.
+    // The untyped view: the validated JSON, pretty-printed.
     print::run_result(&result);
 
-    // `final_output_as` turns it into your type. This is why the example needs no parsing code.
+    // The typed view: this is what application code would use.
     let report: WeatherReport = result.final_output_as::<WeatherReport>()?;
     print::note(&format!(
         "{}: {}°C — {}",

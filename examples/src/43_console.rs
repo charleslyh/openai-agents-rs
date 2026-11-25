@@ -1,11 +1,20 @@
-//! A live console for runs (Rust-only, X-018)
+//! A live console for runs (Rust-only)
 //!
-//! Spans say what happened and how long it took; they never hold a prompt, a reply or a tool
-//! argument. A console that shows a conversation needs those, so they travel on a channel of their
-//! own: a `TranscriptHub` that anything can attach to, filled by a `RunHooks` recorder.
+//! Shows how to watch runs in a browser as they happen. Spans say what happened and how long it
+//! took, but never hold a prompt, a reply or a tool argument; a console that shows a conversation
+//! needs those, so they travel on a channel of their own:
+//! * A `TranscriptHub` that anything can attach to, filled by a `RunHooks` recorder.
+//! * `ConsoleLink`, one such attachment, sends spans and conversation to `opai-console`, a
+//!   separate program that draws them in a browser.
 //!
-//! `ConsoleLink` is one such attachment. It sends the spans and the conversation to `opai-console`,
-//! a separate program that draws them in a browser as they happen.
+//! Observe: In the browser at the console address, each run appears with its spans and its
+//!   conversation. With `CONSOLE_CONTENT=0` only names, ids and counts appear. If the console is
+//!   not running, the example still finishes and reports undelivered events.
+//!
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
+//! * `CONSOLE_ADDR` -- where the console is. Default `127.0.0.1:7077`.
+//! * `CONSOLE_TOKEN` -- the bearer token, when the console was started with one.
+//! * `CONSOLE_CONTENT=0` -- send names, ids and counts only; no prompt, reply or tool payload.
 //!
 //! ```bash
 //! # terminal 1: the console (listens on 127.0.0.1:7077, loopback only)
@@ -13,12 +22,6 @@
 //! # terminal 2: a few runs; open http://127.0.0.1:7077/
 //! cargo run -p opai-agents-examples --example console
 //! ```
-//!
-//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
-//!
-//! * `CONSOLE_ADDR` — where the console is. Default `127.0.0.1:7077`.
-//! * `CONSOLE_TOKEN` — the bearer token, when the console was started with one.
-//! * `CONSOLE_CONTENT=0` — send names, ids and counts only; no prompt, reply or tool payload.
 //!
 //! To read the conversation without the console, attach your own sink instead:
 //! `hub.attach(Arc::new(|event: &TranscriptEvent| print::tag("event", &event.to_json().to_string())))`.
@@ -46,20 +49,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let token = std::env::var("CONSOLE_TOKEN").ok();
     let content = std::env::var("CONSOLE_CONTENT").map_or(true, |v| v != "0");
 
-    // One hub per process; recorders are per run. `metadata_only` is the switch for text that
-    // must not leave the process.
+    // One hub per process, recorders per run. `metadata_only` keeps text from leaving the process.
     let hub = if content {
         TranscriptHub::new()
     } else {
         TranscriptHub::new().metadata_only()
     };
 
-    // The link streams spans and conversations to a console server over HTTP, on its own
-    // background threads: a slow or absent console never blocks a run (undelivered events are
-    // counted, see `dropped()` below).
+    // Delivery runs on background threads, so a slow or absent console never blocks a run
+    // (undelivered events are counted, see `dropped()` below).
     let link = ConsoleLink::start(LinkConfig::new(addr.clone()).token(token), &hub)?;
 
-    // The link's processor is what receives the spans and forwards them to the console.
+    // This is how spans reach the console.
     set_trace_processors(vec![link.processor()]);
     print::tag("console", &format!("sending to http://{addr}/"));
 
@@ -69,8 +70,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .tools(vec![get_city_metrics()]);
 
     for (n, city) in ["Berlin", "Paris"].iter().enumerate() {
-        // The run id is both the workflow name (it names the root span, which is how the console
-        // groups spans) and the recorder's id (which is how it groups the conversation).
+        // One id for both, so the console can join a run's spans with its conversation.
         let run_id = format!("example-{}-{n}", std::process::id());
         let options = RunOptions::new()
             .workflow_name(run_id.clone())

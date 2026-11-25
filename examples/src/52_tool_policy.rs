@@ -11,6 +11,9 @@
 //! The agent is asked for three refunds: a small one runs, a large one is declined by the
 //! in-process resolver, and one for an unknown order fails with the tool's own failure text.
 //!
+//! Observe: Three refunds: the small one succeeds, the large one is declined by the resolver, and
+//!   the unknown order fails with the tool's own failure text rather than the generic one.
+//!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash

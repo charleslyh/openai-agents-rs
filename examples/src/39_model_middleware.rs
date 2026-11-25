@@ -13,6 +13,9 @@
 //!
 //! The example prints exactly what the model was given, as opposed to what the caller passed in.
 //!
+//! Observe: The input as the caller passed it contains the e-mail address; what the model was given
+//!   contains `[email]` and the added note. The caller's own input stays unchanged.
+//!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash
@@ -36,9 +39,7 @@ use serde_json::Value;
 /// Replaces every word that looks like an e-mail address.
 struct RedactEmails;
 
-// A middleware is a hook between the run and the model. `prepare` gets the input of the next
-// model call (instructions and items) and returns what to send instead. It is the place for
-// cross-cutting rules that should not live in every agent: redaction, prompt additions, caps.
+// Cross-cutting rules (redaction, prompt additions, caps) belong here rather than in every agent.
 
 fn redact(text: &str) -> String {
     text.split(' ')
@@ -105,7 +106,7 @@ impl ModelMiddleware for AddNote {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // The spy sits below the middlewares, so it records what actually left the process.
+    // Below the middlewares, so it records what actually left the process.
     let spy = Spy::new(common::model()?);
     let agent = Agent::new("Assistant")
         .instructions("You help users draft short e-mails.")
@@ -114,8 +115,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let options = RunOptions::new().config(
         RunConfig::default().with_model(
             ModelOptions::new()
-                // Order matters: middlewares run in the order they are added, each seeing the previous
-                // one's output.
+                // Order matters: each middleware sees the previous one's output.
                 .middleware(RedactEmails)
                 .middleware(AddNote("Never repeat personal data.")),
         ),
@@ -126,8 +126,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let result = Runner::run(&agent, input, options).await?;
     print::run_items(&result);
 
-    // The spy recorded the request, which is how this example can show what the model really
-    // received, as opposed to what the caller passed in.
+    // Compare with the caller's input above: only the model's copy is redacted.
     let call = spy.calls().remove(0);
     print::tag_block(
         "model received",

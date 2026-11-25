@@ -11,6 +11,9 @@
 //!
 //! The example prints the exact system prompt each run sent, next to the model's reply.
 //!
+//! Observe: For each user, the printed system prompt differs (name, language or plan filled in)
+//!   while the agent is the same, and the reply follows that prompt.
+//!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash

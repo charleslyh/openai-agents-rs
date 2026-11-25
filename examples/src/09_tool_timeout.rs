@@ -1,9 +1,12 @@
 //! Tool timeout
 //!
-//! Web demo checklist: "Tool timeout".
+//! Shows how to keep a hanging tool from hanging the run:
+//! * `slow_report` would take 30 s but is limited to 1 s.
+//! * The timeout becomes the call's result, so the run continues and the agent can explain what happened.
 //!
-//! `slow_report` outlives its 1 s limit. The timeout becomes a tool result for the model, so
-//! the run continues and the agent can tell the user what happened.
+//! Observe: The `slow_report` output is a timeout message after about 1 s (not 30 s), and the agent
+//!   still answers, telling the user the report did not finish. The run succeeds; the timeout is
+//!   not an `Err`.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -21,8 +24,7 @@ use opai_agents::{Agent, FunctionTool, RunOptions, Runner};
 use serde_json::json;
 
 fn slow_report() -> FunctionTool {
-    // `()` means no parameters: the SDK advertises an empty object schema and ignores the
-    // `{}` (or empty string) a model sends for a parameterless call.
+    // `()` declares a tool without parameters.
     FunctionTool::typed(
         "slow_report",
         "Build the quarterly report (takes a long time)",
@@ -31,8 +33,7 @@ fn slow_report() -> FunctionTool {
             Ok(json!("report ready"))
         },
     )
-    // A hanging tool would hang the whole run; the timeout (in seconds) cuts it off and the
-    // model receives the timeout message as this call's result.
+    // Seconds. Without a limit this tool would block the run for 30 s.
     .with_timeout(1.0)
 }
 

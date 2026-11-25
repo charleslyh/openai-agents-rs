@@ -1,10 +1,17 @@
 //! Local MCP server over stdio
 //!
-//! Web demo checklist: "Local MCP server".
+//! Shows how an agent uses tools that live in another process through MCP:
+//! * The client half (what you write) starts a server as a child process with `McpClient::stdio`
+//!   and hands it to the agent with `mcp_servers`.
+//! * A `ToolFilter` hides `mcp_admin_reset`, because you do not control what a third-party
+//!   server offers.
 //!
-//! The MCP server is this same executable re-run with `--mcp-server`: a tiny newline-delimited
-//! JSON-RPC server with three fixed tools. The client blocks `mcp_admin_reset` with a
-//! `ToolFilter`, so the model only sees `mcp_city_facts` and `mcp_convert_temperature`.
+//! To stay self-contained, the server half is this same executable re-run with `--mcp-server`:
+//! a tiny JSON-RPC server with three fixed tools. In a real project it would be someone else's
+//! program (for example `npx some-mcp-server`).
+//!
+//! Observe: Tool calls to `mcp_city_facts` and `mcp_convert_temperature` (20 C is 68 F).
+//!   `mcp_admin_reset` is never offered; if the model mentions it, the filter is not working.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -22,10 +29,7 @@ use std::sync::Arc;
 use opai_agents::{Agent, McpClient, McpServer, RunOptions, Runner, StdioParams, ToolFilter};
 use serde_json::{json, Value};
 
-// MCP (Model Context Protocol) lets an agent use tools that live in another process. To keep this
-// example self-contained, the same binary plays both roles: started with this flag it is a tiny
-// MCP server speaking JSON-RPC on stdin/stdout; started normally it is the agent that connects
-// to it. In a real project the server would be someone else's program (`npx some-mcp-server`).
+// Started with this flag the binary is the server; otherwise it is the agent.
 const SERVER_FLAG: &str = "--mcp-server";
 
 // ---- The server half: what a real MCP server implements. ----
@@ -149,20 +153,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let model = common::model()?;
     let exe = std::env::current_exe()?;
 
-    // `McpClient::stdio` runs the server as a child process and talks to it over its pipes.
-    // (`McpClient::streamable_http` connects to a remote server instead.)
+    // `McpClient::streamable_http` would connect to a remote server instead of spawning one.
     let server: Arc<dyn McpServer> =
         McpClient::stdio(StdioParams::new(exe.to_string_lossy()).args([SERVER_FLAG]))
-            // You do not control what a third-party server offers. Filter the tools the model may
-            // see: block the dangerous ones, or use an allow-list instead.
+            // Block what the model must not see; an allow-list is the stricter alternative.
             .tool_filter(ToolFilter::block(["mcp_admin_reset"]))
             .shared();
 
     let agent = Agent::new("Assistant")
         .instructions("Use the MCP tools to answer questions about cities and temperatures.")
         .model(model)
-        // The server's tools are listed at run start and offered to the model next to the agent's
-        // own tools; calls are forwarded to the server.
+        // Tools are discovered at run start, so the server needs no per-tool wiring here.
         .mcp_servers(vec![Arc::clone(&server)]);
 
     let input = "What do you know about Paris? Also convert 20 celsius to fahrenheit.";

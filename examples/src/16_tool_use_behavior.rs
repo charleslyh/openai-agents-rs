@@ -10,6 +10,11 @@
 //! Each case prints every model call: the tools it was offered, what the model asked for, what
 //! the tool returned and what the model wrote, so the effect of the setting is visible call by call.
 //!
+//! Observe: Every case prints the model calls in order. Judge by the number of calls and by how the
+//!   run ended: the default makes two calls and ends with text the model wrote; the stopping cases
+//!   make one call and end with the tool result (or the custom value), with no closing text from
+//!   the model.
+//!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash

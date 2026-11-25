@@ -1,10 +1,13 @@
 //! Agents as tools: the nested run shares the outer run's context
 //!
-//! A sub-agent used with `Agent::as_tool` runs a nested run. By default that run inherits the
-//! outer run's user context (`RunOptions::context` / `RunOptions::with`), so the sub-agent's tools
-//! can use the same dependencies (a hub client, a tenant) without any hand-written plumbing.
-//! `AsToolConfig::inherit_context(false)` isolates a sub-agent; `AsToolConfig::context(..)` gives
-//! it a context of its own.
+//! Shows how a sub-agent gets its dependencies:
+//! * By default the nested run inherits the outer run's context (`RunOptions::context` / `with`),
+//!   so the sub-agent's tools use the same dependencies (a hub client, a tenant) with no plumbing.
+//! * `AsToolConfig::inherit_context(false)` isolates a sub-agent that must not hold the dependency.
+//! * `AsToolConfig::context(..)` gives it a different one instead.
+//!
+//! Observe: The desk agent's tool finds the `DeskHub` and answers; the isolated director's tool
+//!   does not find it and reports that. The difference between the two is the point.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -40,8 +43,7 @@ impl DeskHub {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let model = common::model()?;
 
-    // The sub-agent's tool reads `DeskHub` from the run context. Nothing in this agent says where
-    // the hub comes from: it is whatever the run it is part of was started with.
+    // The tool reads `DeskHub` from the context; the agent does not say where it comes from.
     let list_scenes = FunctionTool::typed(
         "list_scenes",
         "List the scenes of the current project from the hub.",
@@ -86,9 +88,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 description: Some("Ask the 3D director about the project's scenes".into()),
                 ..Default::default()
             }),
-            // Isolated: the same context would be visible to every tool of this agent, so a
-            // sub-agent that should not hold the hub's credential opts out. Use
-            // `.context(other_value)` instead to hand it a different dependency.
+            // Isolated: this agent must not hold the hub's credential. Use `.context(other_value)`
+            // to hand it a different dependency instead.
             researcher.as_tool(
                 AsToolConfig {
                     name: Some("sandboxed_researcher".into()),

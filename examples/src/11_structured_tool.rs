@@ -2,13 +2,15 @@
 //!
 //! `#[function_tool]` fits a stateless function. When a tool is a component with its own state,
 //! declare it as a type instead:
-//!
-//! - `RefundArgs` is the shape of one call. Field doc comments become the parameter descriptions
+//! * `RefundArgs` is the shape of one call. Field doc comments become the parameter descriptions
 //!   the model reads; an enum field restricts the model to a closed set of reasons.
-//! - `RefundTool` holds the state. `#[derive(ToolMeta)]` takes the name from `#[tool(..)]` and
-//!   the description from the doc comment; `impl TypedTool::run` receives parsed arguments and
-//!   returns a typed result.
-//! - `FunctionTool::from_typed` turns it into the tool the runner executes.
+//! * `RefundTool` holds the state. `#[derive(ToolMeta)]` takes the name from `#[tool(..)]` and the
+//!   description from the doc comment; `TypedTool::run` receives parsed arguments and returns a
+//!   typed result.
+//! * `FunctionTool::from_typed` turns it into the tool the runner executes.
+//!
+//! Observe: One `refund_order` call whose arguments carry `order_id: A-1001` and `reason: damaged`,
+//!   and an output with `number: 1`. The reason is always one of the three enum values.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -82,6 +84,7 @@ impl TypedTool for RefundTool {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // The counter lives in the tool value, so it persists across every call the agent makes.
     let refund = FunctionTool::from_typed(RefundTool {
         issued: AtomicUsize::new(0),
     });

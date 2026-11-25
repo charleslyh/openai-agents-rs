@@ -13,6 +13,10 @@
 //! model as a generic tool failure, so the model learns it asked for something it may not have;
 //! the reason stays on your side, and the example prints it below the transcript.
 //!
+//! Observe: The calculator and the `notes.txt` read succeed. The `../../etc/passwd`, `/etc/passwd`
+//!   and both fetch calls come back as failures. The `[refused]` and `[reachable]` blocks give the
+//!   reasons and show that private and metadata addresses are refused.
+//!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash

@@ -18,6 +18,10 @@
 //!    the filter keeps only the customer's own messages for Refunds.
 //! 2. The same Triage on the `enterprise` plan is offered one more handoff (to Legal).
 //!
+//! Observe: Free plan block: one handoff tool offered, a non-empty reason, final agent `Refunds`,
+//!   and the input Refunds received holds only the customer's own messages. Enterprise block: the
+//!   tool list has one more handoff (Legal).
+//!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash

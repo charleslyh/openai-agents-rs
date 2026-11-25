@@ -20,6 +20,10 @@
 //! 2. A 400 (a bad request): the policy does not match, so the run fails at once.
 //! 3. A dropped connection that never recovers: retries run out and the error comes back.
 //!
+//! Observe: Scenario 1: retries then a real answer, and `requests` counts the failed attempts.
+//!   Scenario 2: fails at once with no retry. Scenario 3: retries run out and the last error is
+//!   returned.
+//!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash

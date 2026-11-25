@@ -1,9 +1,15 @@
 //! Input guardrail
 //!
-//! Web demo checklist: "Input guardrail".
+//! Shows how to refuse a request before it costs a model answer:
+//! * An input guardrail inspects what the *user sent*; it runs alongside the first model call,
+//!   so a blocked request adds little latency.
+//! * When it trips, the run ends with `AgentsError::InputGuardrailTripwire`, which callers
+//!   handle apart from other failures.
 //!
-//! An input guardrail checks the user's message before the model runs. When it trips, the run
-//! ends with `AgentsError::InputGuardrailTripwire` and no model call is made.
+//! The guardrail is a keyword check so the example stays readable; a real one would call a classifier.
+//!
+//! Observe: The normal question is answered. The suspicious one ends with a guardrail error and no
+//!   model answer is printed. The error type, not the text, is what tells a block from a failure.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`, `EXAMPLE_INPUT`.
 //!
@@ -23,8 +29,7 @@ use opai_agents::{
 };
 use serde_json::json;
 
-// A guardrail receives the run's input either as plain text or as a list of message items
-// (when the caller passes a conversation), so flatten it to text before checking.
+// The input is plain text or a list of message items, so flatten it to text before checking.
 fn input_text(input: &InputLike) -> String {
     match input {
         InputLike::Text(s) => s.clone(),
@@ -41,16 +46,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Guarded")
         .instructions("Answer briefly.")
         .model(common::model()?)
-        // An input guardrail inspects what the *user sent*. It runs alongside the first model call, so a
-        // blocked request costs little latency. A real one would call a classifier or a small
-        // model; a keyword check keeps the example readable.
+        // A keyword check stands in for a classifier or small model.
         .input_guardrails(vec![input_guardrail(
             "no-jailbreak",
             |_ctx, _agent, input| {
                 let text = input_text(&input).to_ascii_lowercase();
                 async move {
-                    // `trip` raises the tripwire and aborts the run; `pass` lets it continue.
-                    // The JSON is free-form detail kept on the guardrail result.
+                    // The JSON is free-form detail kept on the guardrail result, for logs.
                     if text.contains("ignore the rules") {
                         GuardrailFunctionOutput::trip(json!({"reason": "jailbreak"}))
                     } else {
@@ -65,7 +67,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     print::user(&input);
     match Runner::run(&agent, input, RunOptions::default()).await {
         Ok(result) => print::run_result(&result),
-        // A tripped guardrail is an error, not an answer. Handle it apart from other failures.
+        // A trip is an error, not an answer, so it must not be shown as one.
         Err(AgentsError::InputGuardrailTripwire(triggered)) => {
             let InputGuardrailTripwireTriggered { result } = *triggered;
             print::note(&format!(

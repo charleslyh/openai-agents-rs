@@ -1,21 +1,23 @@
 //! One database, many sessions (Rust-only)
 //!
-//! A service rarely has one session: it has one per user, per ticket, per chat window.
-//! A `Session` is addressed by an id, and a backend can host any number of ids side by side.
-//! `SqliteSession` does it in one database file: every session shares the file and its tables, and
-//! the id keeps their histories apart. (`RedisSession` and `PostgresSession` work the same way:
-//! one server, many ids.)
+//! A service rarely has one session; it has one per user, ticket or chat window. This example
+//! shows that a `Session` is addressed by an id and one backend hosts many ids side by side:
+//! 1. Two users talk in interleaved runs on one SQLite file.
+//! 2. Each stored history holds only its own messages.
+//! 3. Clearing one id leaves the other untouched.
+//! 4. Reopening both and asking the same follow-up: the surviving history answers, the cleared one cannot.
 //!
-//! Two users share one file, recreated at the start of every run. `session_for(path, user)`
-//! opens one handle per id; interleaved runs leave each history with only its own messages, and
-//! clearing one id leaves the other untouched. Reopening then asks both ids the same follow-up:
-//! the surviving history can answer it, the cleared one has nothing to answer from.
+//! `RedisSession` and `PostgresSession` work the same way. The database file is recreated on every run.
+//!
+//! Observe: After step 2 each history holds only its own user's messages. After step 3 the cleared
+//!   user shows 0 stored items and the other still shows items. In step 4 the surviving user is
+//!   reminded of their colour and the cleared one is not.
+//!
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example multi_session
 //! ```
-//!
-//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 
 mod common;
 
@@ -43,7 +45,7 @@ const USERS: [User; 2] = [
     },
 ];
 
-/// The id cleared in step 3; step 4 asks it too, to show what a cleared history cannot answer.
+/// The id cleared in step 3; step 4 still asks it, to show a cleared history has nothing to answer from.
 const CLEARED_USER: &str = "bob";
 
 /// What a request handler does per user: open that user's session in the shared database.
@@ -68,7 +70,7 @@ async fn run_interleaved(path: &Path) -> Result<(), Box<dyn std::error::Error>> 
     Ok(())
 }
 
-/// Step 2 proof: print each stored history to show that no messages crossed over.
+/// Proof for step 2: no messages crossed over between ids.
 async fn show_histories(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     print::note("what each session holds (only its own messages)");
     for user in USERS {

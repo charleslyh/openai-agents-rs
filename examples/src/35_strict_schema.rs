@@ -16,6 +16,10 @@
 //!
 //! It needs no key and makes no request.
 //!
+//! Observe: Step 1 shows the schema before and after: all properties required,
+//!   `additionalProperties: false`. Step 2 prints an error for the free-form map, before any model
+//!   call. Step 4 marks one reply `accepted` and the mismatching ones `rejected`. No key is needed.
+//!
 //! ```bash
 //! cargo run -p opai-agents-examples --example strict_schema
 //! ```

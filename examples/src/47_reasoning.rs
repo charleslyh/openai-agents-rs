@@ -1,7 +1,5 @@
 //! Thinking / reasoning
 //!
-//! Web demo checklist: "Reasoning".
-//!
 //! Two parts: asking the model to think, and reading what it thought.
 //!
 //! - **Asking**: `RunOptions::reasoning(..)` sets a typed `Reasoning`. The adapter maps it per API:
@@ -12,6 +10,9 @@
 //!   `response.reasoning_text.delta` wire events, before the answer's
 //!   `response.output_text.delta`. `wire_events::parse` turns them into typed `WireEvent`s. Servers
 //!   that return their chain of thought (DeepSeek `reasoning_content`, ...) show up the same way.
+//!
+//! Observe: Thinking text is printed apart from the answer and arrives before it. A model that
+//!   returns no reasoning prints none, which is a model property, not an error.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL` (a reasoning model). Optional: `OPENAI_BASE_URL`,
 //! `OPENAI_API`, `REASONING_EFFORT` (`low` | `medium` | `high`, default `high`),

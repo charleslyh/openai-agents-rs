@@ -1,20 +1,21 @@
 //! Typed dependencies for tools (Rust-only)
 //!
-//! Python hands a run one context object. Rust runs carry a small typed map instead
-//! (`Extensions`), with at most one value per type, so independent parts of an application can
-//! each bring their own dependency (a database handle, a clock, the caller's id) without agreeing
-//! on a single application-wide struct.
-//!
+//! Shows how to give tools the dependencies they need (a database handle, the caller's id)
+//! without one application-wide context struct. A run carries a typed map, `Extensions`, with at
+//! most one value per type:
 //! * `RunOptions::with(value)` puts a value in the map.
-//! * `ctx.context::<T>()` reads it (`Option`); `ctx.require::<T>()` reads it or fails with an error
-//!   that names the tool and the type.
+//! * `ctx.context::<T>()` reads it as an `Option`; `ctx.require::<T>()` fails with an error naming
+//!   the tool and the type.
 //! * `FunctionTool::require::<T>()` declares that a tool cannot work without one. The runner
-//!   checks the declaration before the first model turn, so a missing dependency is a startup
-//!   error naming the agent, the tool and the type, not a surprise in the middle of a
-//!   conversation and not a billed model call.
+//!   checks this before the first model turn, so a missing dependency is a startup error, not a
+//!   surprise mid-conversation and not a billed model call.
 //!
-//! The example runs the same agent twice, once without the dependency and once with it. The number
-//! of model calls shows that the first run never reached the model.
+//! The same agent runs twice, without and then with the dependency; the number of model calls
+//! shows that the first run never reached the model.
+//!
+//! Observe: Without `Orders`: `model calls: 0` and an error naming the tool and type. With it: one
+//!   or two model calls and an answer about `u-7`'s order (`shipped`). Zero model calls in the
+//!   first case is the point.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -34,8 +35,7 @@ use opai_agents::{Agent, FunctionTool, Model, RunOptions, Runner};
 use serde_json::json;
 
 /// A stand-in for a database handle.
-// Any `Send + Sync + 'static` type can be a dependency. The type is its key, so wrap plain
-// values (like the id below) in your own struct.
+// The type is the key, so wrap plain values (like the caller id below) in a struct of their own.
 struct Orders(HashMap<&'static str, &'static str>);
 
 /// Who is calling; the tool uses it to scope the lookup.
@@ -46,9 +46,7 @@ fn order_status_tool() -> FunctionTool {
         "order_status",
         "Look up the status of the caller's order.",
         |ctx, ()| async move {
-            // Declared with `.require::<Orders>()` below, so this cannot fail in a started run.
-            // `require` fails with a clear error if the dependency is missing; `context` returns
-            // an `Option` for dependencies that are optional.
+            // Required: `.require::<Orders>()` below guarantees it exists in a started run.
             let orders = ctx.require::<Orders>()?;
 
             // Optional: a missing caller id degrades instead of failing.
@@ -57,8 +55,7 @@ fn order_status_tool() -> FunctionTool {
             Ok(json!({"caller": caller, "status": status}))
         },
     )
-    // Declares the dependency up front, so a missing `Orders` is reported before the first
-    // model call instead of in the middle of a conversation.
+    // Declared up front, so a missing `Orders` fails the run before any model call.
     .require::<Orders>()
 }
 
@@ -87,9 +84,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ),
     );
 
-    // ---- With it: one value per type, added with `.with`. ----
-    // `RunOptions::with` is where the application supplies its dependencies, per run. A server
-    // would build these from the request (the user, a database handle) and keep the agent shared.
+    // ---- With it: dependencies are supplied per run, the agent stays shared. ----
+    // A server would build these from the request (the user, a database handle).
     let (agent_with, spy) = agent()?;
     let options = RunOptions::new()
         .with(Orders(HashMap::from([

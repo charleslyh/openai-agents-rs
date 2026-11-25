@@ -1,21 +1,24 @@
-//! Exporting traces, and counting what a run cost (Rust-only, X-018)
+//! Exporting traces, and counting what a run cost (Rust-only)
 //!
-//! A `TracingProcessor` is called from inside the run loop, so anything it does there is on the
-//! critical path: a processor that writes to a file or a collector would make every span cost a
-//! round trip, and a slow one would slow the agent down.
+//! Shows how to export spans without slowing the agent. A `TracingProcessor` is called from inside
+//! the run loop, so a processor that writes to a file or collector would put a round trip on the
+//! critical path of every span.
+//! * `BatchedProcessor` only turns the span into JSON and queues it; a thread of its own writes.
+//! * A full queue drops the event instead of waiting, and `dropped()` says how many were lost.
+//! * `force_flush` lets the writer catch up before exit, waiting at most two seconds.
+//! * The same pipeline with a `MetricsSink` yields counters and a running cost instead of a log.
 //!
-//! `BatchedProcessor` does as little as it can in the callback — turn the span into JSON and hand
-//! it to a queue — and writes on a thread of its own. A full queue drops the event instead of
-//! waiting, and `dropped()` says how many were lost. `force_flush` asks the writer to catch up and
-//! waits at most two seconds.
+//! The JSONL file holds one object per event; `jq <file>` reads it.
+//!
+//! Observe: An `[export]` line with the file path, a `trace flushed (N events dropped)` note
+//!   (normally 0), and a `[metrics]` line with turns, tool calls, failure rate, tokens and cost
+//!   computed from the prices you gave. `jq` on the file shows one span per line.
+//!
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example trace_export
 //! ```
-//!
-//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
-//!
-//! The JSONL file holds one object per event; `jq <file>` reads it.
 
 mod common;
 
@@ -40,18 +43,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let dir = paths::example_path("agents-traces")?;
     let path = dir.join("traces.jsonl");
 
-    // A sink is where events end up. `JsonlSink` appends one JSON object per line, which `jq`,
-    // a log shipper or a notebook can read. Other sinks plug in the same way.
+    // One JSON object per line, readable by `jq` or a log shipper. Other sinks plug in the same way.
     let sink = JsonlSink::open(&path)?;
     print::tag(
         "export",
         &format!("writing spans to {}", sink.path().display()),
     );
 
-    // 1024 events may be waiting; a lone event sits at most 200 ms.
-    // `BatchedProcessor` moves the sink's I/O off the agent's path: the run only drops events
-    // in a queue, and a background task writes them. When the queue is full, events are dropped
-    // and counted rather than slowing the run.
+    // Up to 1024 events may wait; a lone event waits at most 200 ms. Both bound memory and delay.
     let processor = BatchedProcessor::spawn(sink, 1024, Duration::from_millis(200));
     set_trace_processors(vec![processor.clone()]);
 
@@ -77,13 +76,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         processor.dropped()
     ));
 
-    // The same events, counted instead of written: an operator's numbers, not a log.
-    // Same pipeline, different sink: `MetricsSink` turns spans into counters and a running cost.
+    // Same pipeline, different sink: an operator's numbers instead of a log.
     let metrics = Arc::new(Metrics::new());
 
-    // Cost needs prices, which differ by model and change over time, so you supply them (here
-    // dollars per million tokens, input then output). Without an entry for the model the cost
-    // stays at zero.
+    // Prices differ by model and change, so you supply them (dollars per million tokens, input
+    // then output). Without an entry the cost stays at zero.
     let mut prices = PriceTable::new();
     prices.set(
         std::env::var("OPENAI_MODEL").unwrap_or_else(|_| "gpt-4o".into()),

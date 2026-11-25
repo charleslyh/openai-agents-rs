@@ -9,6 +9,11 @@
 //! Each case prints every model call: the tools it was offered, what the model asked for, what
 //! the tool returned and what the model wrote, so the effect of the setting is visible call by call.
 //!
+//! Observe: Every case prints the model calls in order. With `Function("lookup")` the first call
+//!   must be `lookup` although two tools are offered. With `Required` and reset the second call is
+//!   free and the model answers; without reset the model keeps calling tools until `max_turns`
+//!   stops the run with an error.
+//!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash

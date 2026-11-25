@@ -1,6 +1,12 @@
-//! Hello world (minimal agent and runner)
+//! Hello world: the smallest useful agent
 //!
-//! Minimal API agent example (Python: `examples/basic/hello_world.py` style).
+//! Shows the minimum needed to get an answer out of an agent:
+//! * `instructions` fix the agent's persona for every run.
+//! * `Runner::run` drives one run to completion and returns a `RunResult`.
+//! * The result carries the final output (and usage, items, ...); here we only print the output.
+//!
+//! Observe: One `[user]` block and one reply written as a haiku (three short lines). That the
+//!   persona from `instructions` took effect is the pass condition.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -16,19 +22,18 @@ use opai_agents::prelude::*;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // An `Agent` is configuration only: a name, instructions (the system prompt) and a model.
-    // It holds no session state, so one agent can serve any number of runs.
+    // The agent is pure configuration with no per-conversation state, so it can be reused
+    // across runs and shared between tasks.
     let agent = Agent::new("Assistant")
         .instructions("You only respond in haikus.")
         .model(common::model()?);
 
-    // `Runner::run` calls the model and returns once the agent has produced its final output.
-    // `RunOptions` holds per-run settings; the defaults are enough here.
+    // Per-run settings live in `RunOptions`; the defaults are all this example needs.
     let input = "Tell me about recursion in programming.";
     print::user(input);
 
     let result = Runner::run(&agent, input, RunOptions::new()).await?;
-    // The formatter reads the final output from the result: text, or pretty JSON for structured output.
+    // `print::run_result` shows the final output, which is all a simple caller needs from the result.
     print::run_result(&result);
     Ok(())
 }

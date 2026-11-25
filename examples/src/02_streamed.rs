@@ -1,8 +1,15 @@
 //! Streaming run events
 //!
-//! Prints assistant text as token deltas (typewriter); `common::stream::Printer` does the printing. Both OpenAI APIs emit the standard
-//! Responses wire events (D-011): `response.output_text.delta` for visible tokens, and
-//! `response.reasoning_summary_text.delta` / `response.reasoning_text.delta` for thinking.
+//! Shows how to consume a run as it happens instead of waiting for the final result:
+//! * `Runner::run_streamed` returns a handle at once; `next_event` yields `StreamEvent`s.
+//! * Text arrives as token deltas, so a UI can type the answer out live.
+//! * Tool calls and their results appear in the same stream, in order.
+//!
+//! `common::stream::Printer` does the rendering; read it to see which events exist.
+//!
+//! Observe: The reply appears token by token rather than all at once, and the `how_many_jokes` call
+//!   and its result show up before the jokes. If the text only appears at the end, streaming is not
+//!   in effect.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`, `OPENAI_API`.
 //!
@@ -17,8 +24,7 @@ use common::print;
 use opai_agents::{function_tool, Agent, RunOptions, Runner};
 
 /// Return how many jokes to tell (1-5).
-// `#[function_tool]` turns a plain function into a tool: the doc comment becomes the tool
-// description and the parameters become its JSON schema.
+// The tool exists so the stream contains tool events as well as text.
 #[function_tool]
 fn how_many_jokes() -> i64 {
     3
@@ -31,16 +37,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .model(common::model()?)
         .tools(vec![how_many_jokes()]);
 
-    // `run_streamed` starts the run in the background and returns a handle at once; events arrive
-    // as the model produces them instead of after the whole run.
+    // The run proceeds in the background; reading the handle is what hands you each event.
     print::user("Hello");
     let mut streamed = Runner::run_streamed(agent, "Hello", RunOptions::default());
 
-    // The printer (see `common/stream.rs`) shows which event kinds exist: raw text deltas and
-    // tool calls and results. Match on `StreamEvent` to build your own UI instead.
+    // Swap the printer for your own `match` on `StreamEvent` to drive a real UI.
     let mut printer = common::stream::Printer::new();
 
-    // The stream ends when the run does; an error ends it with `Err`.
+    // The stream ends with the run; a failed run surfaces as an `Err` item.
     while let Some(event) = streamed.next_event().await {
         printer.feed(&event?)?;
     }

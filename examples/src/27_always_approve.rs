@@ -1,6 +1,11 @@
 //! Sticky always_approve
 //!
-//! Approving with `always_approve=true` skips later prompts for the same tool in this run.
+//! Shows how to approve a tool once for the rest of the run instead of being asked on every call:
+//! `always_approve=true` on an approval means later calls to the same tool in this run no longer
+//! pause. Rejection is not an error either: the model is told and can choose another action.
+//!
+//! Observe: You are asked to approve `pay` once; later `pay` calls in the same run do not ask
+//!   again. If every call prompts, `always_approve` did not take effect.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`, `HITL_AUTO`.
 //!
@@ -15,8 +20,7 @@ use common::print;
 use opai_agents::{function_tool, Agent, RunOptions, Runner};
 
 /// Charge a payment for an invoice id.
-// `needs_approval` makes every call to this tool pause the run until a human decides. Use it
-// for actions with side effects (money, deletes, e-mail).
+// Pausing for approval suits actions with side effects (money, deletes, e-mail).
 #[function_tool(needs_approval)]
 async fn pay(invoice_id: String) -> String {
     print::tool_request(
@@ -41,26 +45,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     print::user(input);
     let mut result = Runner::run(&agent, input, RunOptions::default()).await?;
 
-    // A run that reached an approval does not fail: it returns early with `interruptions` (the
-    // pending calls) and can be resumed. Loop, because the model may ask again after resuming.
+    // A run waiting for approval returns early with `interruptions`; loop because the model may
+    // ask again after resuming.
     while result.is_interrupted() {
         print::note(&format!("interruptions={}", result.interruptions.len()));
-        // `to_state` snapshots the paused run. Decisions are recorded on the state, then the
-        // state is handed back to the runner.
+        // Decisions are recorded on the state, which is then handed back to the runner.
         let mut state = result.to_state()?;
         for item in result.interruptions.clone() {
             print::tool_request(&item.tool_name, Some(&item.call_id), &item.arguments);
             if common::confirm("approve (sticky for rest of run)?")? {
-                // Sticky: subsequent `pay` calls in this run won't pause again.
+                // This is the point of the example: later `pay` calls run without asking.
                 state.approve(&item, true);
             } else {
-                // A rejection is not an error: the model is told the call was denied (with this
-                // message) and can explain or choose another action.
+                // The model receives this message as the call's result.
                 state.reject(&item, false, Some("payment denied"));
             }
         }
 
-        // Resume from where it stopped; approved calls now execute.
+        // Approved calls execute on resume.
         result = Runner::run_state(&agent, state, RunOptions::default()).await?;
     }
 

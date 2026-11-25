@@ -1,6 +1,16 @@
 //! Agents as tools (orchestration)
 //!
-//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
+//! Shows an orchestrator that delegates to specialist agents by calling them as tools:
+//! * `Agent::as_tool` wraps a translator so the orchestrator can call it; the translator runs a
+//!   full nested run and its final output comes back as the tool result.
+//! * Unlike a handoff, the orchestrator stays in charge and decides what to do with each result.
+//! * A second agent then reviews the translations: chaining agents is plain Rust code, not an SDK feature.
+//!
+//! Observe: Calls to `translate_to_french` and `translate_to_spanish`, one `translation step` note
+//!   per message, and a final answer from the synthesizer that combines both. The orchestrator
+//!   itself never translates.
+//!
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`, `EXAMPLE_INPUT`.
 //!
 //! ```bash
 //! EXAMPLE_INPUT="Translate 'Hello, world!' to French and Spanish." \
@@ -41,13 +51,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
              You never translate on your own, you always use the provided tools.",
         )
         .model(Arc::clone(&model))
-        // `as_tool` wraps an agent as a tool. The orchestrator calls it, the translator runs a
-        // full nested run on the given text, and its final output returns as the tool result.
-        // The orchestrator stays in charge: it gets the result back and decides what to do next.
+        // The orchestrator keeps control: each translator's output returns to it as a tool result.
         .tools(vec![
             spanish.as_tool(AsToolConfig {
-                // Name and description are what the orchestrator's model sees: write them as a
-                // tool, not as an agent.
+                // The orchestrator's model sees these, so write them as a tool, not as an agent.
                 name: Some("translate_to_spanish".into()),
                 description: Some("Translate the user's message to Spanish".into()),
                 ..Default::default()
@@ -64,8 +71,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             }),
         ]);
 
-    // A second, separate agent that runs after the first: orchestration here is plain Rust code
-    // (run one agent, feed its result to the next), not an SDK feature.
+    // A separate agent run after the first, to show chaining runs in plain code.
     let synthesizer = Agent::new("synthesizer_agent")
         .instructions(
             "You inspect translations, correct them if needed, and produce a final concatenated response.",
@@ -77,7 +83,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let orchestrator_result = Runner::run(&orchestrator, msg, RunOptions::default()).await?;
 
-    // `new_items` is everything the run produced, in order: messages, tool calls, tool outputs.
+    // Show the intermediate steps, which the final output of this run would hide.
     for item in &orchestrator_result.new_items {
         if let RunItem::Message(m) = item {
             let text = ItemHelpers::text_message_output(m);
@@ -87,11 +93,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
 
-    // `to_input_list` ends with the orchestrator's assistant message. Some models
-    // (notably DeepSeek via TokenHub) then return empty `content` for the synthesizer.
-    // Append a user nudge so the synthesizer always has a fresh turn to answer.
-    // `to_input_list` turns a finished run into input for the next one: the original input plus
-    // every item the run produced.
+    // `to_input_list` carries the whole first run into the second one. It ends with an assistant
+    // message, and some models then answer with empty content, so a closing user turn is added.
     let mut synth_input = orchestrator_result.to_input_list();
     synth_input.push(serde_json::json!({
         "role": "user",

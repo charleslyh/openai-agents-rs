@@ -1,11 +1,15 @@
-//! Loading a capability on demand (X-021)
+//! Loading a capability on demand (Rust-only)
 //!
-//! A capability marked `deferred` stays out of the prompt: the model sees one catalog line and a
-//! framework tool, `load_capability`, and none of the capability's tools until it asks for them.
-//! That keeps a large tool collection from costing context on every turn.
+//! Shows how to keep a large tool collection from costing context on every turn. A capability
+//! marked `deferred` stays out of the prompt: the model sees one catalog line and a framework
+//! tool, `load_capability`, and gets the capability's own tools only after it asks for them.
 //!
-//! After the transcript, the example lists the tool names each model call was offered, so the
-//! change is visible: first `load_capability`, then `query`.
+//! After the transcript the example lists the tool names offered on each model call, so the
+//! change is visible: first `load_capability`, then `customer_count`.
+//!
+//! Observe: The model-call list at the end: the first call offers only `load_capability`, a later
+//!   call also offers `customer_count`. If `customer_count` appears in the first call, the
+//!   capability was not deferred.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -30,9 +34,8 @@ async fn customer_count() -> String {
 }
 
 /// A bundle that is only worth its context when the model actually needs the database.
-// `deferred(..)` keeps the bundle's tools and instructions out of the prompt. The model sees one
-// line (the description) in a catalog, and a loader tool it can call to pull the bundle in.
-// This saves tokens when an agent has many capabilities and most runs use few of them.
+// The description passed to `deferred` is the only thing the model sees until it loads the bundle,
+// so it must say when the bundle is worth loading.
 fn database() -> NamedCapability {
     CapabilityParts::new()
         .tool(customer_count())
@@ -43,7 +46,7 @@ fn database() -> NamedCapability {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // The spy records what each model call is offered, then asks the real model.
+    // The spy records which tools each model call is offered, to make the deferral observable.
     let spy = Spy::new(common::model()?);
 
     let agent = Agent::new("Analyst")
@@ -57,7 +60,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let result = Runner::run(&agent, input, RunOptions::new()).await?;
     print::run_items(&result);
 
-    // `customer_count` is only offered once the model has asked to load `database`.
+    // Expect `customer_count` to be missing from the first call and present after loading.
     for (i, call) in spy.calls().iter().enumerate() {
         print::note(&format!(
             "model call {}: tools offered {:?}",

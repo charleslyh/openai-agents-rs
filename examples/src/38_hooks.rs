@@ -1,9 +1,13 @@
 //! Lifecycle hooks
 //!
-//! Web demo checklist: "Lifecycle hooks".
+//! Shows how to observe a run without changing it (logging, metrics, progress display):
+//! * `RunHooks`, set per run on `RunOptions`, sees every agent in the run.
+//! * `AgentHooks`, set on one agent, fires only while that agent is active.
+//! * Every method has a no-op default, so implement only what you need.
 //!
-//! `RunHooks` (set on `RunOptions`) observes the whole run; `AgentHooks` (set on one agent)
-//! observes only that agent. Every method has a default no-op body, so implement what you need.
+//! Observe: Note lines in order: `run agent_start`, `run llm_start` (once per model call, so more
+//!   than once when tools are used), `run agent_end` with the output, then `agent on_end`. The
+//!   `agent` lines come from `AgentHooks`, the `run` lines from `RunHooks`.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -19,9 +23,7 @@ use std::sync::Arc;
 
 use opai_agents::{Agent, AgentHooks, RunContextWrapper, RunHooks, RunOptions, Runner};
 
-// Hooks observe a run without changing it, which makes them the place for logging, metrics and
-// progress display. `RunHooks` sees every agent in the run (set per run); `AgentHooks` sees
-// one agent only (set on the agent). Every method has a default, so implement only what you need.
+// Observers only: nothing returned from a hook changes the run.
 struct PrintRunHooks;
 
 #[async_trait::async_trait]
@@ -30,8 +32,7 @@ impl RunHooks for PrintRunHooks {
         print::note(&format!("run agent_start {}", agent.name));
     }
 
-    // Called before each model call, with the system prompt and input about to be sent. A run with
-    // tools makes several model calls, so this fires more than once.
+    // Fires once per model call, so more than once when tools are involved.
     async fn on_llm_start(
         &self,
         _context: RunContextWrapper,
@@ -52,8 +53,7 @@ impl RunHooks for PrintRunHooks {
     }
 }
 
-// Agent-level hooks are the same idea scoped to one agent: they fire only while that agent is
-// active.
+// The same idea scoped to one agent.
 struct PrintAgentHooks;
 
 #[async_trait::async_trait]
@@ -75,8 +75,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .model(common::model()?)
         .hooks(Arc::new(PrintAgentHooks));
 
-    // Run-level hooks go in the options, so each call can choose its own (for example one per
-    // request, carrying a request id).
+    // Per run, so each call can carry its own (for example a request id).
     let options = RunOptions::new().hooks(Arc::new(PrintRunHooks));
 
     let input = "Say hello.";

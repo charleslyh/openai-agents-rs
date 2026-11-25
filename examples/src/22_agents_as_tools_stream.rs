@@ -1,20 +1,20 @@
 //! Watching a sub-agent work: `AsToolConfig::on_stream`
 //!
-//! `agents_as_tools` shows an orchestrator calling translators as tools. While a translator runs,
-//! the outer run only waits: the user sees nothing until the tool returns. `on_stream` closes that
-//! gap. The nested agent then runs in streaming mode, and every event of the nested run (answer
-//! text as it is generated, its own tool calls, its handoffs) goes to your handler while the outer
-//! run waits for the tool's result. The result itself is unchanged.
+//! Shows how to stream a nested agent. In `agents_as_tools` the outer run only waits while a
+//! translator runs; `on_stream` closes that gap:
+//! * The nested agent runs in streaming mode and every one of its events goes to your handler,
+//!   while the outer run still waits for the tool result, which is unchanged.
+//! * Each `AgentToolStreamEvent` says which nested agent and which tool call produced it, so one
+//!   handler can serve several agent-tools or parallel calls.
+//! * The handler is awaited per event: a slow handler slows the nested run instead of queueing events.
 //!
-//! Each `AgentToolStreamEvent` says which nested agent produced it and which tool call started
-//! the nested run, so one handler can serve several agent-tools, or several parallel calls of the
-//! same one. The handler is awaited per event: a slow handler slows the nested run, it does not
-//! queue events without bound.
+//! Observe: Each nested translator gets a heading and its text arrives as it is generated, while
+//!   the outer tool call is still pending. Output only after the tool returns would mean
+//!   `on_stream` is not in effect.
 //!
-//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`, `EXAMPLE_INPUT`.
 //!
 //! ```bash
-//! cargo run -p opai-agents-examples --example agents_as_tools_stream
 //! EXAMPLE_INPUT="Translate 'Good morning' to French and Spanish." \
 //!   cargo run -p opai-agents-examples --example agents_as_tools_stream
 //! ```
@@ -46,8 +46,7 @@ fn translator(
                 description: Some(format!("Translate the user's message to {language}")),
                 ..Default::default()
             }
-            // The handler runs for every event of the nested run. `update` says which nested
-            // agent and which tool call it belongs to, so one handler can serve several tools.
+            // `update` identifies the nested agent and tool call, which matters once several run at once.
             .on_stream(move |update| {
                 let printer = Arc::clone(&printer);
                 let last_call = Arc::clone(&last_call);

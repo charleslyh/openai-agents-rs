@@ -1,21 +1,22 @@
 //! A session that survives being closed (Rust-only)
 //!
-//! History lives in the `Session`, not the agent: drop the handle, build a new one on the same
-//! storage, and a new agent picks up where the last run left off -- the same as a service restart.
+//! Shows that history belongs to the storage behind a `Session`, not to the agent or the handle:
+//! * Run 1 tells the agent a name, then the handle and agent are dropped (like a service restart).
+//! * Run 2 reopens the same storage with a new handle and asks a question only that history can answer.
 //!
-//! This example tells the agent a name, drops the handle, then reopens the storage and asks a
-//! question only that history can answer. `open(backend, clear)` picks the backend with
-//! `SESSION_BACKEND` (`file` default, `sqlite`, `memory`) and clears history only on the first
-//! call; `memory` reopens empty, showing the contrast. Other `Session` implementations only
-//! replace `open`.
+//! `SESSION_BACKEND` selects the storage: `file` (default), `sqlite`, or `memory`. `memory`
+//! reopens empty, so the second answer fails -- the contrast that shows why persistence matters.
+//! Other `Session` implementations only need to replace `open`.
+//!
+//! Observe: The second run prints the stored history first, then answers `Mina`. With
+//!   `SESSION_BACKEND=memory` the history is empty and the model cannot answer, which is the
+//!   expected contrast.
+//!
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`, `SESSION_BACKEND`.
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example session_resume
 //! ```
-//!
-//! Set `SESSION_BACKEND=sqlite` or `memory` to switch backends.
-//!
-//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 
 mod common;
 
@@ -58,13 +59,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-/// Steps 1-2: a fresh handle, an agent, and something for it to remember.
-///
-/// Returning drops the handle and the agent; only the storage survives, which is what the next
-/// function reopens.
+/// Store something in a fresh session. Returning drops the handle and agent, so only the
+/// storage survives for `recall_name`.
 async fn remember_name(backend: &str) -> Result<(), Box<dyn std::error::Error>> {
     {
-        // Fresh start: clear whatever a previous invocation stored.
+        // Clear leftovers so a previous invocation cannot answer for this one.
         let session = open(backend, true).await?;
         common::chat::run(&session, "My name is Mina. Remember that.").await?;
     }
@@ -74,9 +73,9 @@ async fn remember_name(backend: &str) -> Result<(), Box<dyn std::error::Error>> 
     Ok(())
 }
 
-/// Steps 3-4: terminate and reopen, then ask a question only the stored history can answer.
+/// Reopen the storage and ask a question only the stored history can answer.
 async fn recall_name(backend: &str) -> Result<(), Box<dyn std::error::Error>> {
-    // Reopen: keep the stored history.
+    // `clear = false`: keeping the history is the point of this step.
     let session = open(backend, false).await?;
     print::history(&session, "note").await?;
     common::chat::run(&session, "What is my name?").await?;

@@ -1,8 +1,11 @@
 //! Memory across runs
 //!
-//! Web demo checklist: "Memory across runs".
+//! Shows how an agent remembers earlier runs: history lives in a `Session`, not in the agent.
+//! Passing the same session to each run is the whole mechanism; the second question only works
+//! because the first exchange was stored.
 //!
-//! One `Session` carries the history between runs, so the agent remembers earlier runs.
+//! Observe: The second answer says teal. Remove the `.session(..)` line and it no longer knows,
+//!   which shows the memory comes from the session alone.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -24,16 +27,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .instructions("Answer in one short sentence.")
         .model(common::model()?);
 
-    // A session stores the history. This one lives in memory, so it is gone when the program
-    // exits. The agent itself stays stateless.
+    // In-memory storage is enough to show the idea; it is lost when the program exits
+    // (see `05_session_resume` for storage that outlives the process).
     let session: Arc<dyn Session> = InMemorySession::shared("memory-demo");
 
     for input in [
         "My favourite colour is teal. Remember that.",
         "What is my favourite colour?",
     ] {
-        // Passing the same session to each run is all it takes: the run loads the earlier history
-        // into the model input and appends this run's items when it finishes.
+        // Reusing one session handle is what links the runs together.
         let options = RunOptions::new().session(Arc::clone(&session));
         print::user(input);
         let result = Runner::run(&agent, input, options).await?;

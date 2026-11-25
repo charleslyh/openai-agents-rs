@@ -1,9 +1,12 @@
 //! Run context
 //!
-//! Web demo checklist: "Run context".
+//! Shows how to pass your own per-run data (the user, a tenant, a database handle) to tools:
+//! * `RunOptions::context` carries a value through the run; a tool reads it with
+//!   `ctx.run_context.context::<T>()`.
+//! * The model never sees it, only what a tool returns, so the same agent can serve every tenant.
 //!
-//! `RunOptions::context` carries your own value through the run. A tool downcasts it with
-//! `ctx.run_context.context::<T>()`; the model never sees it.
+//! Observe: The tool answer names the tenant that was passed in `RunOptions`, although the model
+//!   was never told it. Change the tenant in the options and the answer changes with it.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -18,21 +21,19 @@ use common::print;
 use opai_agents::{Agent, FunctionTool, RunOptions, Runner};
 
 /// The user context carried through the run.
-// The run context is your own data (the user, a tenant, a database handle) made available to
-// tools. It is **not** sent to the model: only what a tool returns is.
+// Not sent to the model: only what a tool returns is.
 struct Tenant {
     id: String,
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // `()` as the argument type: the tool takes no parameters, and the schema says so.
+    // `()` declares no parameters: the tenant comes from the context, not from the model.
     let tool = FunctionTool::typed(
         "tenant_id",
         "Return the current tenant id from the run context.",
         |ctx, ()| async move {
-            // Look the value up by its type. It is an `Option`, because nothing guarantees that
-            // this run was started with a `Tenant`.
+            // An `Option`: nothing guarantees this run was started with a `Tenant`.
             let id = ctx
                 .run_context
                 .context::<Tenant>()
@@ -47,8 +48,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .model(common::model()?)
         .tools(vec![tool]);
 
-    // The context is supplied per run, so the same agent serves every tenant: build the options
-    // from the request and keep the agent around.
+    // Per run, so one agent serves every tenant.
     let options = RunOptions::new().context(Tenant { id: "acme".into() });
 
     let input = "Which tenant am I?";

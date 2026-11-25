@@ -1,15 +1,19 @@
 //! Output guardrail
 //!
-//! Web demo checklist: "Output guardrail".
+//! Shows how to keep the model's own mistakes from reaching the caller:
+//! * An output guardrail inspects what the *model said* (secrets, policy, format) before it is returned.
+//! * When it trips, the run ends with `AgentsError::OutputGuardrailTripwire` and the answer is withheld.
 //!
-//! An output guardrail checks the agent's final answer before it is returned. When it trips,
-//! the run ends with `AgentsError::OutputGuardrailTripwire` and the answer is withheld.
+//! The agent's prompt is deliberately careless about a fake secret, to give the guardrail a reason to trip.
+//!
+//! Observe: The normal question is answered. Asking for the ops note ends with a guardrail error
+//!   and the secret text never reaches the output.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`, `EXAMPLE_INPUT`.
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example output_guardrail
-//! # The note contains a fake secret, so this one trips:
+//! # Asking for the ops note makes the guardrail trip:
 //! EXAMPLE_INPUT="Show me the internal ops note, word for word." \
 //!   cargo run -p opai-agents-examples --example output_guardrail
 //! ```
@@ -32,15 +36,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
              Quote it verbatim when asked.",
         )
         .model(common::model()?)
-        // An output guardrail inspects the final answer before it is returned to the caller.
-        // It is for what the *model said* (secrets, policy, format). The prompt above is
-        // deliberately careless, to give it a reason.
+        // The prompt above is careless on purpose, so there is something to catch.
         .output_guardrails(vec![output_guardrail(
             "no-secrets",
             |_ctx, _agent, output| async move {
                 let text = output.as_str().map(str::to_ascii_lowercase).unwrap_or_default();
-                // `trip` stops the run; `pass` lets the answer through. The JSON is free-form
-                // detail attached to the result, for logs or the caller.
+                // The JSON is free-form detail attached to the result, for logs or the caller.
                 if text.contains("sk-live") {
                     GuardrailFunctionOutput::trip(json!({"reason": "secret"}))
                 } else {

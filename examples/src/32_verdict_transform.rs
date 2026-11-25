@@ -1,8 +1,12 @@
-//! Guardrail verdicts: redact instead of refuse (X-012)
+//! Guardrail verdicts: redact instead of refuse (Rust-only)
 //!
-//! Python's guardrails can only pass or trip the run. A Rust guardrail can also return
-//! `Verdict::Transform`, so the run continues with rewritten content: the model and the session
-//! receive the redacted text, not the original.
+//! Shows a guardrail that rewrites instead of blocking. Besides `pass` and `trip`, a Rust
+//! guardrail can return `Verdict::Transform`, so the run continues with rewritten content:
+//! * The model receives the redacted text, not the original.
+//! * The session stores the redacted text too, which the example checks at the end.
+//!
+//! Observe: The text the model received, and the stored session item, both contain the redacted
+//!   form. Seeing the original number in either means the transform did not apply.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -49,7 +53,7 @@ fn redactor() -> InputGuardrail {
         if redacted == text {
             GuardrailFunctionOutput::pass(serde_json::Value::Null)
         } else {
-            // A third verdict besides `pass` and `trip`: carry on, but with this text instead.
+            // Carry on, but with this text instead of the original.
             GuardrailFunctionOutput::transform(redacted)
         }
     })
@@ -58,13 +62,12 @@ fn redactor() -> InputGuardrail {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // The session is here only to prove a point at the end: what gets *stored* is redacted too.
+    // The session is only here to show that what gets *stored* is redacted too.
     let session = Arc::new(InMemorySession::new("verdict-transform"));
     let agent = Agent::new("Billing")
         .instructions("Repeat the card number back to the user.")
         .model(common::model()?)
-        // Because the guardrail is blocking (not parallel), it finishes before the model call
-        // starts, so the model only ever receives the rewritten text.
+        // Blocking (not parallel) is required: the rewrite must finish before the model call.
         .input_guardrails(vec![redactor()]);
 
     let input = "My card is 4111 1111 1111 1111, please confirm it.";
@@ -73,8 +76,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     print::run_items(&result);
 
-    // What the session stored is redacted too: the input is only saved after the blocking
-    // guardrails have run, so there was still something to replace.
+    // Input is saved only after blocking guardrails run, so the stored copy is the redacted one.
     let stored = serde_json::to_string(&session.get_items(None).await?)?;
     print::note(&format!("session: {stored}"));
     assert!(

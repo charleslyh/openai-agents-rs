@@ -1,10 +1,11 @@
 //! Capability: one bundle of abilities, shared by several agents (Rust-only)
 //!
-//! A `Capability` packages tools and instructions under one name. Mount the same capability on
-//! several agents and each of them gets the whole bundle, without wiring it up again.
+//! A `Capability` packages tools and instructions under one name, so several agents can mount the
+//! same bundle without wiring it up again. Two agents with different jobs both mount `math`;
+//! each prints the tools it received from the capability before answering its own question.
 //!
-//! Two agents with different jobs both mount `math`. Each is asked a different question, and each
-//! lists the tools it received from the capability before it answers.
+//! Observe: Each agent first lists the same tools (`add`, `multiply`) although neither declares
+//!   them itself, then answers with the right tool: multiply for Tutor, add for Cashier.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -46,6 +47,7 @@ impl Capability for MathCapability {
 }
 
 async fn ask(agent: &Agent, input: &str) -> Result<(), Box<dyn std::error::Error>> {
+    // Listing the tools shows they came from the capability, not from the agent definition.
     let tools: Vec<&str> = agent.local_tools().map(|t| t.name.as_str()).collect();
     print::note(&format!("{} has tools {tools:?}", agent.name));
     print::user(input);
@@ -61,6 +63,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let tutor = Agent::new("Tutor")
         .instructions("You are a maths tutor.")
         .model(model.clone())
+        // The capability adds its tools and instructions on top of the agent's own.
         .capability(MathCapability);
 
     let cashier = Agent::new("Cashier")

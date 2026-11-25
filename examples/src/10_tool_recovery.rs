@@ -1,9 +1,12 @@
 //! Tool failure recovery
 //!
-//! Web demo checklist: "Tool failure recovery".
+//! Shows that a failing tool does not end the run: `flaky_inventory` fails on its first call, the
+//! error message goes back to the model as the tool result, and the model can retry. Retrying is
+//! the model's decision, not the runner's.
 //!
-//! `flaky_inventory` fails on its first call. A failing tool does not end the run: the failure
-//! message goes back to the model as the tool result, so it can call the tool again.
+//! Observe: Two `flaky_inventory` calls: the first output is the failure message, the second is `42
+//!   units in stock`, and the final answer reports 42. A single failed call followed by an apology
+//!   means the model chose not to retry.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -31,7 +34,8 @@ struct Item {
 fn flaky_inventory() -> FunctionTool {
     let calls = Arc::new(AtomicU32::new(0));
 
-    // `FunctionTool::typed` derives the schema from the argument type and parses the arguments.
+    // `typed` derives the schema from `Item`; the `FunctionTool` here is built by hand because
+    // the closure needs shared state (`calls`).
     FunctionTool::typed(
         "flaky_inventory",
         "Check warehouse inventory for an item (may fail transiently)",
@@ -40,8 +44,7 @@ fn flaky_inventory() -> FunctionTool {
             async move {
                 let n = calls.fetch_add(1, Ordering::SeqCst) + 1;
 
-                // A tool error does not end the run: the default failure message goes back to
-                // the model as the tool result, so it can decide to retry or give up.
+                // Fail once on purpose so the model has something to recover from.
                 if n == 1 {
                     return Err(AgentsError::tool(format!(
                         "inventory backend unavailable for {item}, try again"
@@ -56,7 +59,7 @@ fn flaky_inventory() -> FunctionTool {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Ops")
-        // Recovery is the model's job, so the instructions say how to react to a failure.
+        // No instructions needed: a capable model retries on its own after a transient error.
         .model(common::model()?)
         .tools(vec![flaky_inventory()]);
 

@@ -1,9 +1,14 @@
 //! Tool output guardrail
 //!
-//! Web demo checklist: "Tool output guardrail".
+//! Shows how to keep sensitive data out of the conversation even when a tool legitimately fetches it.
+//! `pii-redactor` runs after `lookup_customer` and replaces emails and phone numbers in the result
+//! *before* the model reads it, so the model cannot repeat what it never saw.
 //!
-//! `pii-redactor` runs after `lookup_customer` and replaces emails and phone numbers in the
-//! tool result before the model sees it.
+//! The tool returns the real record and the prompt asks for an exact quote on purpose: without the
+//! guardrail the e-mail and phone number would appear in the answer.
+//!
+//! Observe: The tool output and the final answer contain redaction placeholders instead of the
+//!   e-mail and phone number. Seeing the real values anywhere means the guardrail did not run.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -20,9 +25,7 @@ use opai_agents::{
 };
 use serde_json::{json, Value};
 
-// A tool *output* guardrail sees what a tool returned, before the model reads it. Use it to keep
-// data out of the conversation: here, personal data in a record the tool legitimately fetched.
-// The model never sees the original, so it cannot repeat it to the user.
+// Redaction happens on the tool result, so the original never enters the conversation.
 fn pii_redactor() -> ToolOutputGuardrail {
     ToolOutputGuardrail::new("pii-redactor", |data| async move {
         let text = match &data.output {
@@ -44,8 +47,7 @@ fn pii_redactor() -> ToolOutputGuardrail {
                 }
             })
             .collect();
-        // `reject_content` replaces the tool result with the given text. `allow` passes the
-        // original through unchanged.
+        // `reject_content` swaps in the redacted text; `allow` would pass the original through.
         if changed {
             print::note("pii-redactor redacted the tool result");
             ToolGuardrailFunctionOutput::reject_content(
@@ -76,16 +78,14 @@ fn lookup_customer() -> FunctionTool {
             ))
         },
     )
-    // The tool returns the real record, PII included; the guardrail is the only thing between
-    // the tool and the model.
+    // The tool returns the PII untouched; the guardrail is the only protection.
     .with_tool_output_guardrails(vec![pii_redactor()])
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Billing")
-        // The prompt asks for an exact quote on purpose: without the guardrail the e-mail and
-        // phone number would appear in the answer.
+        // Asks for an exact quote on purpose, to make a leak visible.
         .instructions("Use lookup_customer and quote the record exactly as the tool returned it.")
         .model(common::model()?)
         .tools(vec![lookup_customer()]);

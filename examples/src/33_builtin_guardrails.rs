@@ -1,24 +1,25 @@
-//! Ready-made guardrails and tools (Rust-only, X-019 / X-020)
+//! Ready-made guardrails and tools (Rust-only)
 //!
-//! Four guards in front of the model and one behind it, none of them written here:
-//!
-//! * `MaxLength` turns away a message that is too long;
-//! * `PromptInjection` turns away the usual "ignore your instructions" phrasings;
-//! * `BlockedKeywords` turns away a list of internal names;
-//! * `PiiRedactor` rewrites emails, card numbers and phone numbers to a placeholder, so the model
-//!   and the session never hold them — and, on the output, so the answer doesn't either.
-//!
-//! The agent also gets the `calculator` tool, which parses arithmetic instead of evaluating
-//! whatever the model sends.
+//! Shows the guardrails that ship with the SDK, so common checks need no code of your own:
+//! * `MaxLength` turns away a message that is too long.
+//! * `PromptInjection` turns away the usual "ignore your instructions" phrasings.
+//! * `BlockedKeywords` turns away a list of internal names.
+//! * `PiiRedactor` rewrites emails, card numbers and phone numbers to a placeholder, on the input
+//!   (so the model and session never hold them) and on the output.
 //!
 //! A refused message is an error you can match on; a redacted one carries on. Each message below
-//! shows which happens.
+//! shows which happens. The agent also gets the `calculator` tool, which parses arithmetic
+//! instead of evaluating whatever the model sends.
+//!
+//! Observe: Five messages: one normal answer, one marked `[input was redacted]` that still gets an
+//!   answer, and three refused with the name of the guard that tripped. Each outcome should match
+//!   the guard it targets.
+//!
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example builtin_guardrails
 //! ```
-//!
-//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 
 mod common;
 
@@ -34,17 +35,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .instructions("You help with billing questions. Answer in one short sentence.")
         .model(common::model()?)
         .tools(vec![opai_agents::tools::calculator()])
-        // Ready-made guardrails, so common checks need no code of your own. The `.input()` /
-        // `.output()` call chooses which side of the model a guard watches.
+        // `.input()` / `.output()` chooses which side of the model a guard watches.
         .input_guardrails(vec![
             MaxLength::chars(2_000)?.input(),
             PromptInjection::new()?.input(),
             BlockedKeywords::new(["project atlas", "internal only"])?.input(),
-            // Redaction does not refuse the request: it rewrites the input, and the model only
-            // sees the redacted text (the example prints `[input was redacted]` for this case).
+            // Redacting is not refusing: the run carries on with the rewritten text.
             PiiRedactor::new()?.input(),
         ])
-        // The same guard on the way out, in case the model produces personal data on its own.
+        // The same guard on the way out, for personal data the model produces on its own.
         .output_guardrails(vec![PiiRedactor::new()?.output()]);
 
     let messages = [
@@ -60,8 +59,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let shown: String = message.chars().take(70).collect();
         match Runner::run(&agent, message, RunOptions::default()).await {
             Ok(result) => {
-                // Guardrail results are kept on the result. A guard that rewrote the input
-                // exposes the new text through `transformed()`.
+                // Results are kept for audit; `transformed()` exposes what a guard rewrote.
                 let rewritten = result
                     .input_guardrail_results
                     .iter()

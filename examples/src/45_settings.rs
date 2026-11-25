@@ -1,9 +1,12 @@
 //! Run settings
 //!
-//! Web demo checklist: "Run settings".
+//! Shows where per-run knobs live, leaving the agent unchanged:
+//! * `ModelSettings` (temperature, retry policy for transient errors) in `RunConfig`.
+//! * `RunOptions::max_turns`, a safety net against a run that never finishes.
 //!
-//! The knobs of one run: `ModelSettings` (temperature, retry policy for transient model
-//! errors) in `RunConfig`, and `RunOptions::max_turns`.
+//! Observe: Only a short answer to `Hello!`; these settings do not show in the output, so change
+//!   them in the code and compare. Their effect is on what is sent (temperature) and on failure
+//!   handling (retries, `max_turns`).
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -23,14 +26,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .instructions("Answer briefly.")
         .model(common::model()?);
 
-    // `RunOptions` collects per-run settings; the agent stays unchanged.
+    // Settings belong to the run, so the same agent can run with different ones.
     let options = RunOptions::new()
-        // Safety net: a run that keeps calling tools without finishing fails after this many
-        // model turns instead of looping forever.
+        // Fails the run after this many model turns instead of looping forever on tool calls.
         .max_turns(5)
-        // Model parameters are shortcuts; `tune` below reaches any other field of the settings.
+        // Shortcuts for common parameters; `tune` below reaches any other field.
         .temperature(0.2)
-        // Up to two retries when the connection fails; never for other errors.
+        // Only network failures are retried, at most twice. `model_retry` covers the other options.
         .tune(|s| s.retry = Some(ModelRetrySettings::new(2, retry_policies::network_error())));
 
     let input = "Hello!";
