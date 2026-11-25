@@ -268,6 +268,10 @@ pub fn map_stream_event(event: StreamEvent, delivered: &mut usize) -> Vec<DemoEv
             }],
             _ => Vec::new(),
         },
+        // The run's end is reported by `runner.rs` once the loop is over: it knows what the SDK
+        // event cannot (the deadline, a cancel the user asked for, the team, the session), and it
+        // sends usage itself. Mapping the terminal event too would send the usage twice.
+        StreamEvent::RunCompleted(_) => Vec::new(),
         _ => Vec::new(),
     }
 }

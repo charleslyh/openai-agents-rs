@@ -245,6 +245,10 @@ path = "src/50_tool_middleware.rs"
 name = "tool_policy"
 path = "src/51_tool_policy.rs"
 
+[[example]]
+name = "fire_and_forget"
+path = "src/52_fire_and_forget.rs"
+
 # The sources are user-facing code, so they live at the repository root rather than inside
 # `crates/facade`. They depend on the facade the way a user's project would.
 #
