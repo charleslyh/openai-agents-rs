@@ -57,16 +57,25 @@ relative to the baseline is the stream, where the answer reaches a streaming con
 ## 4. Decisions taken from it
 
 - Add `StreamEvent::RunCompleted(Box<RunSummary>)`, the last event of every streamed run. A Rust-only
-  extension (`X-013`): the baseline's stream has no equivalent, so nothing existing changes for code
+  extension (`X-027`): the baseline's stream has no equivalent, so nothing existing changes for code
   that ignores it.
-- `RunSummary.outcome` is one closed enum: `Completed`, `Interrupted`, `Cancelled`, `Failed`.
-- Carry: `final_output`, aggregate `usage`, `last_agent_name`, `turns`, `max_turns`, `last_response_id`,
-  `interruptions`, `error`. Leave `request_usage_entries` to the snapshot.
-- `final_output` keeps its meaning: `None` for interrupted and cancelled runs; the value after output
-  guardrails and transforms, equal to `RunResult.final_output`.
+- One structure for both modes: `RunResult::summary()` returns the `RunSummary` that a streamed run wraps in
+  `RunCompleted`. The event only wraps; no second set of names.
+- `RunSummary { end, usage, last_agent_name, turns, last_response_id }`. The SDK states only what a
+  reader of the event stream cannot derive itself; whether and how to render is the caller's decision.
+  The caller's own turn limit is not included.
+- `end` is an enum that carries its data, so "failed but has a final output" cannot be represented:
+  `Completed(FinalOutput)`, `Interrupted { interruptions }`, `Cancelled`, `Failed(RunFailure)`.
+  Cancelling immediately and after the turn look the same to the reader.
+- `FinalOutput { value, origin, rewritten_by }`. `value` is what `RunResult.final_output` holds (after
+  output guardrails and transforms). `origin` is `Message` (already streamed as message events) or
+  `ToolResults { call_ids }`. `rewritten_by` names the output guardrail that transformed the value.
+  The last two stay separate fields: a tool-sourced answer can also be rewritten.
+- `RunFailure { kind, message }` with `ErrorKind::{MaxTurns, Guardrail, Other}` instead of
+  `AgentsError`, because stream events must be `Clone`.
 - A failed run still sends the existing `Err` first, then a `Failed` summary, so the bridge needs only one
-  terminal event.
+  terminal event. `CancelMode::Immediate` aborts the background task, so the handle emits `Cancelled`.
 - Do not write a synthetic assistant message into `new_items` or the session for tool-ended runs. It
   contradicts both OpenAI SDKs and the existing test `stop_on_first_tool_records_every_tool_output`.
-  Streaming consumers get the answer from `RunCompleted.final_output`; applications that replay from a
+  Streaming consumers get the answer from `RunEnd::Completed`; applications that replay from a
   session and want the reply persisted append it themselves.
