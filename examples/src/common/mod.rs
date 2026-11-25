@@ -10,6 +10,7 @@
 #![allow(dead_code)]
 
 pub mod chat;
+pub mod model_calls;
 pub mod paths;
 pub mod print;
 pub mod spy;
