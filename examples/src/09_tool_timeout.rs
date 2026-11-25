@@ -20,21 +20,14 @@ use common::print;
 
 use std::time::Duration;
 
-use opai_agents::{Agent, FunctionTool, RunOptions, Runner};
-use serde_json::json;
+use opai_agents::{function_tool, Agent, RunOptions, Runner};
 
-fn slow_report() -> FunctionTool {
-    // `()` declares a tool without parameters.
-    FunctionTool::typed(
-        "slow_report",
-        "Build the quarterly report (takes a long time)",
-        |_ctx, ()| async move {
-            tokio::time::sleep(Duration::from_secs(30)).await;
-            Ok(json!("report ready"))
-        },
-    )
-    // Seconds. Without a limit this tool would block the run for 30 s.
-    .with_timeout(1.0)
+/// Build the quarterly report (takes a long time).
+// `timeout` is in seconds. Without a limit this tool would block the run for 30 s.
+#[function_tool(timeout = 1)]
+async fn slow_report() -> String {
+    tokio::time::sleep(Duration::from_secs(30)).await;
+    "report ready".to_string()
 }
 
 #[tokio::main]
