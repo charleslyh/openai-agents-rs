@@ -49,16 +49,6 @@ async fn open(backend: &str, clear: bool) -> Result<Arc<dyn Session>, Box<dyn st
     Ok(session)
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let backend = std::env::var("SESSION_BACKEND").unwrap_or_else(|_| "file".into());
-
-    remember_name(&backend).await?;
-    recall_name(&backend).await?;
-
-    Ok(())
-}
-
 /// Store something in a fresh session. Returning drops the handle and agent, so only the
 /// storage survives for `recall_name`.
 async fn remember_name(backend: &str) -> Result<(), Box<dyn std::error::Error>> {
@@ -79,5 +69,15 @@ async fn recall_name(backend: &str) -> Result<(), Box<dyn std::error::Error>> {
     let session = open(backend, false).await?;
     print::history(&session, "note").await?;
     common::chat::run(&session, "What is my name?").await?;
+    Ok(())
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let backend = std::env::var("SESSION_BACKEND").unwrap_or_else(|_| "file".into());
+
+    remember_name(&backend).await?;
+    recall_name(&backend).await?;
+
     Ok(())
 }

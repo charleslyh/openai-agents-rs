@@ -62,39 +62,6 @@ fn get_temperature_tool() -> FunctionTool {
     })
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let agent = Agent::new("Weather Assistant")
-        .instructions(
-            "You are a helpful weather assistant. \
-             Answer questions about weather and temperature using the available tools.",
-        )
-        .model(common::model()?)
-        .tools(vec![get_weather(), get_temperature_tool()]);
-
-    let input = "What is the weather and temperature in Oakland?";
-    print::user(input);
-
-    // Two ways to handle the same pause: a callback inside the run, or stop-save-resume, which is
-    // the shape of a real approval flow.
-    let result = if std::env::var("HITL_MODE").as_deref() == Ok("persist") {
-        run_with_saved_state(&agent, input).await?
-    } else {
-        // `reject(..)` skips the call and tells the model why; `Run` executes it.
-        let options = RunOptions::new().resolve_with(|call| async move {
-            print::tool_request(&call.tool_name, None, &call.arguments);
-            match common::confirm("Do you approve this tool call?") {
-                Ok(true) => ToolResolution::Run,
-                _ => ToolResolution::reject("The user rejected this tool call."),
-            }
-        });
-        Runner::run(&agent, input, options).await?
-    };
-
-    print::run_result(&result);
-    Ok(())
-}
-
 /// The explicit flow: save the paused run, load it back, resolve each call, resume.
 async fn run_with_saved_state(
     agent: &Agent,
@@ -138,4 +105,37 @@ async fn run_with_saved_state(
         result = Runner::run_state(agent, state, RunOptions::new()).await?;
     }
     Ok(result)
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let agent = Agent::new("Weather Assistant")
+        .instructions(
+            "You are a helpful weather assistant. \
+             Answer questions about weather and temperature using the available tools.",
+        )
+        .model(common::model()?)
+        .tools(vec![get_weather(), get_temperature_tool()]);
+
+    let input = "What is the weather and temperature in Oakland?";
+    print::user(input);
+
+    // Two ways to handle the same pause: a callback inside the run, or stop-save-resume, which is
+    // the shape of a real approval flow.
+    let result = if std::env::var("HITL_MODE").as_deref() == Ok("persist") {
+        run_with_saved_state(&agent, input).await?
+    } else {
+        // `reject(..)` skips the call and tells the model why; `Run` executes it.
+        let options = RunOptions::new().resolve_with(|call| async move {
+            print::tool_request(&call.tool_name, None, &call.arguments);
+            match common::confirm("Do you approve this tool call?") {
+                Ok(true) => ToolResolution::Run,
+                _ => ToolResolution::reject("The user rejected this tool call."),
+            }
+        });
+        Runner::run(&agent, input, options).await?
+    };
+
+    print::run_result(&result);
+    Ok(())
 }
