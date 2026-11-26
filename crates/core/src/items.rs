@@ -253,7 +253,7 @@ impl ItemHelpers {
     /// By hand this is `json!({"role": "user", "content": [..]})` with one Responses-format part
     /// per entry; the Responses API forwards those parts almost unchanged, and the Chat
     /// Completions adapter translates each one. Pass the result to [`Runner::run`](crate::run::Runner::run)
-    /// inside a `Vec` (`InputLike::Items`), since `InputLike::Text` only carries plain text.
+    /// as is — one input item is a one-item input list — or collect several into a `Vec`.
     ///
     /// ```
     /// use opai_agents_core::items::{ContentPart, ItemHelpers};
@@ -427,6 +427,17 @@ impl From<Vec<ResponseInputItem>> for InputLike {
     }
 }
 
+/// One input item is a one-item input list, so a builder like
+/// [`ItemHelpers::user_message`] can be passed to `Runner::run` directly.
+///
+/// A bare JSON string is not an input item, so passing a [`Value::String`] here would be a
+/// mistake: write the text as `&str` to mean a user message.
+impl From<ResponseInputItem> for InputLike {
+    fn from(value: ResponseInputItem) -> Self {
+        Self::Items(vec![value])
+    }
+}
+
 /// Extract assistant text from a message-shaped output item.
 pub fn extract_message_text(item: &Value) -> Option<String> {
     if item.get("type").and_then(|t| t.as_str()) != Some("message") {
@@ -512,6 +523,16 @@ mod multimodal_tests {
         assert_eq!(content.len(), 2);
         assert_eq!(content[0]["type"], "input_text");
         assert_eq!(content[1]["type"], "input_image");
+    }
+
+    #[test]
+    fn one_item_is_a_one_item_input_list() {
+        let message = ItemHelpers::user_message([ContentPart::text("hi")]);
+        let input: InputLike = message.clone().into();
+        match input {
+            InputLike::Items(items) => assert_eq!(items, vec![message]),
+            InputLike::Text(text) => panic!("expected items, got text {text:?}"),
+        }
     }
 }
 

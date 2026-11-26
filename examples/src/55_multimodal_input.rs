@@ -10,7 +10,7 @@
 //!   `ContentPart::text(..)`, `ContentPart::image_url(..).detail(..)`, `ContentPart::audio(..)`,
 //!   `ContentPart::file_data(..).filename(..)` / `ContentPart::file_id(..)`.
 //! * `ItemHelpers::user_message(parts)` wraps a list of parts into one `{"role": "user", ...}`
-//!   input item, ready for `Runner::run(&agent, vec![message], ..)`.
+//!   input item, ready for `Runner::run(&agent, message, ..)`: one item is a one-item input list.
 //!
 //! This is the input side only: a tool cannot hand an image or a file back to the model (see
 //! `docs/DEVIATIONS.md` D-044); that is a separate, larger gap.
@@ -48,11 +48,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ContentPart::image_url(TEST_PHOTO).detail("auto"),
     ]);
 
-    Runner::run(
-        &agent,
-        vec![message],
-        RunOptions::new().hooks(Narrator::new()),
-    )
-    .await?;
+    Runner::run(&agent, message, RunOptions::new().hooks(Narrator::new())).await?;
     Ok(())
 }
