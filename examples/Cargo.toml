@@ -257,6 +257,10 @@ path = "src/53_tool_policy.rs"
 name = "fire_and_forget"
 path = "src/54_fire_and_forget.rs"
 
+[[example]]
+name = "multimodal_input"
+path = "src/55_multimodal_input.rs"
+
 # The sources are user-facing code, so they live at the repository root rather than inside
 # `crates/facade`. They depend on the facade the way a user's project would.
 #

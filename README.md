@@ -165,6 +165,7 @@ Ordered like the web demo's capability checklist, one knowledge point per exampl
 | 52 | `tool_middleware` | Tools | `ToolMiddleware`: wrap, rewrite or short-circuit a tool call (Rust-only) |
 | 53 | `tool_policy` | Tools | `#[derive(ToolMeta)]` annotations: argument constraints, per-call approval, custom failure text (Rust-only) |
 | 54 | `fire_and_forget` | Streaming | Read only the event stream; the last event `RunCompleted` gives the outcome, final output and usage (Rust-only) |
+| 55 | `multimodal_input` | Conversation and memory | `ContentPart` + `ItemHelpers::user_message`: text, image, audio and file parts in one input item (Rust-only) |
 
 The rest need `OPENAI_API_KEY` and `OPENAI_MODEL` in the environment; `OPENAI_BASE_URL` and
 `OPENAI_API` (`chat_completions` | `responses`) are optional.
