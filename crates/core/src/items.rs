@@ -246,6 +246,158 @@ impl ItemHelpers {
             "output": output.into()
         })
     }
+
+    /// Build a user input item with multimodal content ([`ContentPart`]s): text, images, audio,
+    /// files.
+    ///
+    /// By hand this is `json!({"role": "user", "content": [..]})` with one Responses-format part
+    /// per entry; the Responses API forwards those parts almost unchanged, and the Chat
+    /// Completions adapter translates each one. Pass the result to [`Runner::run`](crate::run::Runner::run)
+    /// inside a `Vec` (`InputLike::Items`), since `InputLike::Text` only carries plain text.
+    ///
+    /// ```
+    /// use opai_agents_core::items::{ContentPart, ItemHelpers};
+    ///
+    /// let message = ItemHelpers::user_message([
+    ///     ContentPart::text("What is in this image?"),
+    ///     ContentPart::image_url("https://example.com/cat.png"),
+    /// ]);
+    /// assert_eq!(message["role"], "user");
+    /// ```
+    pub fn user_message(parts: impl IntoIterator<Item = ContentPart>) -> ResponseInputItem {
+        json!({
+            "role": "user",
+            "content": parts.into_iter().map(ContentPart::into_json).collect::<Vec<_>>(),
+        })
+    }
+}
+
+/// One part of a multimodal user message (Responses-format `input_text` / `input_image` /
+/// `input_audio` / `input_file`).
+///
+/// The Responses API accepts this shape directly; the Chat Completions adapter translates each
+/// variant (`crates/openai/src/chat_convert/to_chat.rs`). This only covers *input* parts: a tool
+/// cannot hand an image or a file back to the model (D-044), and an assistant message's own
+/// output parts (`output_text`, …) are untouched, provider-shaped JSON.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub enum ContentPart {
+    /// Plain text (`input_text`).
+    Text(String),
+    /// An image by URL (`input_image`), with an optional `detail` hint (`"auto"` if unset).
+    ImageUrl {
+        /// The image's URL (`http(s)://` or a `data:` URI).
+        url: String,
+        /// `"low"`, `"high"` or `"auto"`; the provider decides when unset.
+        detail: Option<String>,
+    },
+    /// Inline audio (`input_audio`): base64 `data` and its `format` (e.g. `"wav"`, `"mp3"`).
+    Audio {
+        /// Base64-encoded audio bytes.
+        data: String,
+        /// The audio's encoding, e.g. `"wav"` or `"mp3"`.
+        format: String,
+    },
+    /// A file (`input_file`), by inline base64 data or by an id the provider already has.
+    File {
+        /// Where the file's bytes come from.
+        source: FileSource,
+        /// Display name, when the provider wants one.
+        filename: Option<String>,
+    },
+}
+
+/// Where a [`ContentPart::File`]'s bytes come from.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub enum FileSource {
+    /// Inline base64 file data.
+    Data(String),
+    /// A file id the provider already has (e.g. uploaded ahead of time).
+    Id(String),
+}
+
+impl ContentPart {
+    /// A text part.
+    pub fn text(text: impl Into<String>) -> Self {
+        Self::Text(text.into())
+    }
+
+    /// An image by URL, detail left to the provider. Chain [`Self::detail`] to set it.
+    pub fn image_url(url: impl Into<String>) -> Self {
+        Self::ImageUrl {
+            url: url.into(),
+            detail: None,
+        }
+    }
+
+    /// Set the `detail` hint of an [`Self::ImageUrl`] part (`"low"` / `"high"` / `"auto"`). A
+    /// no-op on any other variant.
+    pub fn detail(mut self, detail: impl Into<String>) -> Self {
+        if let Self::ImageUrl { detail: d, .. } = &mut self {
+            *d = Some(detail.into());
+        }
+        self
+    }
+
+    /// Inline audio: base64 `data` and its `format` (e.g. `"wav"`, `"mp3"`).
+    pub fn audio(data: impl Into<String>, format: impl Into<String>) -> Self {
+        Self::Audio {
+            data: data.into(),
+            format: format.into(),
+        }
+    }
+
+    /// A file by inline base64 `data`. Chain [`Self::filename`] to name it.
+    pub fn file_data(data: impl Into<String>) -> Self {
+        Self::File {
+            source: FileSource::Data(data.into()),
+            filename: None,
+        }
+    }
+
+    /// A file by an id the provider already has. Chain [`Self::filename`] to name it.
+    pub fn file_id(id: impl Into<String>) -> Self {
+        Self::File {
+            source: FileSource::Id(id.into()),
+            filename: None,
+        }
+    }
+
+    /// Set the display name of a [`Self::File`] part. A no-op on any other variant.
+    pub fn filename(mut self, name: impl Into<String>) -> Self {
+        if let Self::File { filename, .. } = &mut self {
+            *filename = Some(name.into());
+        }
+        self
+    }
+
+    fn into_json(self) -> Value {
+        match self {
+            Self::Text(text) => json!({"type": "input_text", "text": text}),
+            Self::ImageUrl { url, detail } => {
+                let mut part = json!({"type": "input_image", "image_url": url});
+                if let Some(detail) = detail {
+                    part["detail"] = Value::String(detail);
+                }
+                part
+            }
+            Self::Audio { data, format } => json!({
+                "type": "input_audio",
+                "input_audio": {"data": data, "format": format},
+            }),
+            Self::File { source, filename } => {
+                let mut part = match source {
+                    FileSource::Data(data) => json!({"type": "input_file", "file_data": data}),
+                    FileSource::Id(id) => json!({"type": "input_file", "file_id": id}),
+                };
+                if let Some(name) = filename {
+                    part["filename"] = Value::String(name);
+                }
+                part
+            }
+        }
+    }
 }
 
 /// Input accepted by `Runner::run` (string or Responses input list).
@@ -293,6 +445,73 @@ pub fn extract_message_text(item: &Value) -> Option<String> {
         None
     } else {
         Some(out)
+    }
+}
+
+#[cfg(test)]
+mod multimodal_tests {
+    use super::*;
+
+    #[test]
+    fn a_text_part_is_input_text() {
+        let message = ItemHelpers::user_message([ContentPart::text("hi")]);
+        assert_eq!(
+            message,
+            json!({"role": "user", "content": [{"type": "input_text", "text": "hi"}]})
+        );
+    }
+
+    #[test]
+    fn an_image_url_has_no_detail_field_unless_set() {
+        let bare = ContentPart::image_url("https://x/y.png").into_json();
+        assert_eq!(
+            bare,
+            json!({"type": "input_image", "image_url": "https://x/y.png"})
+        );
+
+        let detailed = ContentPart::image_url("https://x/y.png")
+            .detail("high")
+            .into_json();
+        assert_eq!(
+            detailed,
+            json!({"type": "input_image", "image_url": "https://x/y.png", "detail": "high"})
+        );
+    }
+
+    #[test]
+    fn audio_carries_data_and_format() {
+        let part = ContentPart::audio("YWJj", "wav").into_json();
+        assert_eq!(
+            part,
+            json!({"type": "input_audio", "input_audio": {"data": "YWJj", "format": "wav"}})
+        );
+    }
+
+    #[test]
+    fn a_file_is_addressed_by_data_or_by_id_with_an_optional_name() {
+        let by_data = ContentPart::file_data("YWJj")
+            .filename("notes.txt")
+            .into_json();
+        assert_eq!(
+            by_data,
+            json!({"type": "input_file", "file_data": "YWJj", "filename": "notes.txt"})
+        );
+
+        let by_id = ContentPart::file_id("file_123").into_json();
+        assert_eq!(by_id, json!({"type": "input_file", "file_id": "file_123"}));
+    }
+
+    #[test]
+    fn a_user_message_mixes_several_parts_in_order() {
+        let message = ItemHelpers::user_message([
+            ContentPart::text("What is in this image?"),
+            ContentPart::image_url("https://example.com/cat.png"),
+        ]);
+        assert_eq!(message["role"], "user");
+        let content = message["content"].as_array().expect("content array");
+        assert_eq!(content.len(), 2);
+        assert_eq!(content[0]["type"], "input_text");
+        assert_eq!(content[1]["type"], "input_image");
     }
 }
 

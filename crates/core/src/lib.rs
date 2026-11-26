@@ -75,9 +75,9 @@ pub use handoffs::{
 };
 pub use items::ReasoningItemIdPolicy;
 pub use items::{
-    HandoffCallItem, HandoffOutputItem, InputLike, ItemHelpers, MessageOutputItem, ModelResponse,
-    ReasoningItem, ResponseInputItem, ResponseOutputItem, RunItem, ToolCallItem,
-    ToolCallOutputItem, ToolInterruptionItem,
+    ContentPart, FileSource, HandoffCallItem, HandoffOutputItem, InputLike, ItemHelpers,
+    MessageOutputItem, ModelResponse, ReasoningItem, ResponseInputItem, ResponseOutputItem,
+    RunItem, ToolCallItem, ToolCallOutputItem, ToolInterruptionItem,
 };
 pub use lifecycle::{AgentHooks, LlmAttempt, RunHooks};
 pub use mcp::{

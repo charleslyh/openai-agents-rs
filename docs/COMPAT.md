@@ -53,6 +53,7 @@ Legend: **X** = out of scope (OpenAI-hosted) · **S** = supported · **P** = par
 | `RunOptions.max_turns = None` (unbounded run) | S | `None` disables the limit; `RunOptions::default()` keeps `Some(10)` (D-042) |
 | `Agent.as_tool` keywords beyond `name` / `description` / `needs_approval` (`needs_resolution`) / `max_turns` | N | No `run_config` / `hooks` / `session` / `custom_output_extractor` / `on_stream` / structured `parameters` (D-043) |
 | Tool output parts (`ToolOutputText` / `ToolOutputImage` / `ToolOutputFileContent`) | N | A tool result is one JSON value rendered as text (D-044) |
+| Multimodal user input (images, audio, files) | S | `ItemHelpers::user_message` + `ContentPart` build the Responses-format parts the model sees (X-031); the input side only, not tool output |
 | `RunOptions.auto_previous_response_id` | N | No server conversation tracker (D-045) |
 | `error_handlers={"max_turns": ...}` | S | `RunOptions.error_handlers` (D-033); other kinds N |
 | `Runner::run_streamed` / `RunResultStreaming` | S | Item + agent events plus raw Responses wire events on both OpenAI APIs (D-011) |
