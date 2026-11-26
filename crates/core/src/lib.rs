@@ -79,7 +79,7 @@ pub use items::{
     ReasoningItem, ResponseInputItem, ResponseOutputItem, RunItem, ToolCallItem,
     ToolCallOutputItem, ToolInterruptionItem,
 };
-pub use lifecycle::{AgentHooks, RunHooks};
+pub use lifecycle::{AgentHooks, LlmAttempt, RunHooks};
 pub use mcp::{
     mcp_function_tools, render_tool_result, McpCallToolResult, McpConfig, McpServer, McpTool,
 };
@@ -89,8 +89,8 @@ pub use memory::{
     CompactingSession, CompactionTrigger, Fact, FactChange, FactExtractor, FactMemory,
     FactMemorySession, FactRecall, FactStore, HierarchicalSummarizer, InMemoryFactStore,
     InMemorySession, ModelFactExtractor, ModelSummarizer, Session, SessionInputCallback,
-    SessionSettings, Summarize, Summarizer, DEFAULT_MAX_FACTS, DEFAULT_TRIGGER_TOKENS,
-    MAX_FACT_CHARS,
+    SessionSettings, Summarize, Summarizer, SummarizerHooks, DEFAULT_MAX_FACTS,
+    DEFAULT_TRIGGER_TOKENS, MAX_FACT_CHARS,
 };
 pub use model::{
     CallModelData, CallModelInputFilter, MissingProvider, Model, ModelInputData, ModelProvider,

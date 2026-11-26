@@ -2,7 +2,8 @@
 
 use async_trait::async_trait;
 use opai_agents::{
-    Agent, FunctionTool, ModelResponse, ResponseInputItem, RunContextWrapper, RunHooks, ToolContext,
+    Agent, FunctionTool, ModelResponse, ModelSettings, ResponseInputItem, RunContextWrapper,
+    RunHooks, ToolContext,
 };
 use serde_json::Value;
 
@@ -83,6 +84,8 @@ impl RunHooks for TimelineHooks {
         agent: &Agent,
         _system_prompt: Option<&str>,
         input_items: &[ResponseInputItem],
+        _model_settings: &ModelSettings,
+        _tools: &[FunctionTool],
     ) {
         hook(
             emitter(&context),

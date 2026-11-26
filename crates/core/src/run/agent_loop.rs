@@ -89,11 +89,33 @@ pub(crate) async fn emit(tx: &Option<EventTx>, event: StreamEvent) {
     }
 }
 
+/// Report the run's boundaries to the hooks, then run the loop.
+pub(crate) async fn run_loop(
+    starting_agent: Arc<Agent>,
+    start: LoopStart,
+    options: RunOptions,
+    events: Option<EventTx>,
+    snapshot: Option<Arc<Mutex<StreamingSnapshot>>>,
+) -> Result<RunResult, AgentsError> {
+    let hooks = options.hooks.clone();
+    if let LoopStart::Fresh { input, .. } = &start {
+        if let Some(hooks) = &hooks {
+            hooks.on_run_start(starting_agent.as_ref(), input).await;
+        }
+    }
+    let hook_agent = Arc::clone(&starting_agent);
+    let outcome = run_loop_body(starting_agent, start, options, events, snapshot).await;
+    if let Some(hooks) = &hooks {
+        hooks.on_run_end(hook_agent.as_ref(), &outcome).await;
+    }
+    outcome
+}
+
 /// Run the loop with the run's tracing switch in scope.
 ///
 /// Spans created anywhere inside the run must respect `RunConfig.tracing_disabled`, not just
 /// the global switch (Python: `RunConfig.tracing_disabled` short-circuits the whole trace).
-pub(crate) async fn run_loop(
+async fn run_loop_body(
     starting_agent: Arc<Agent>,
     start: LoopStart,
     options: RunOptions,

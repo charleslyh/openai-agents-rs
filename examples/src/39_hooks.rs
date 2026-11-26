@@ -21,7 +21,9 @@ use common::print;
 
 use std::sync::Arc;
 
-use opai_agents::{Agent, AgentHooks, RunContextWrapper, RunHooks, RunOptions, Runner};
+use opai_agents::{
+    Agent, AgentHooks, FunctionTool, ModelSettings, RunContextWrapper, RunHooks, RunOptions, Runner,
+};
 
 // Observers only: nothing returned from a hook changes the run.
 struct PrintRunHooks;
@@ -39,6 +41,8 @@ impl RunHooks for PrintRunHooks {
         agent: &Agent,
         _system_prompt: Option<&str>,
         _input: &[serde_json::Value],
+        _model_settings: &ModelSettings,
+        _tools: &[FunctionTool],
     ) {
         print::note(&format!("run llm_start {}", agent.name));
     }

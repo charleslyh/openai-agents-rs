@@ -20,7 +20,8 @@ mod history;
 pub mod state_store;
 mod summary;
 pub use compaction::{
-    CompactingSession, CompactionTrigger, ModelSummarizer, Summarizer, DEFAULT_TRIGGER_TOKENS,
+    CompactingSession, CompactionTrigger, ModelSummarizer, Summarizer, SummarizerHooks,
+    DEFAULT_TRIGGER_TOKENS,
 };
 pub use facts::{
     keyword_rank, parse_changes, Fact, FactChange, FactExtractor, FactMemory, FactMemorySession,

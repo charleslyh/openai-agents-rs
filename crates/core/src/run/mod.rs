@@ -369,3 +369,124 @@ where
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use async_trait::async_trait;
+
+    use super::*;
+    use crate::lifecycle::{LlmAttempt, RunHooks};
+    use crate::{Model, ModelError, ModelRequest, ModelResponse, RunContextWrapper};
+
+    #[derive(Default)]
+    struct Log(Mutex<Vec<String>>);
+
+    #[async_trait]
+    impl RunHooks for Log {
+        async fn on_run_start(&self, agent: &Agent, input: &InputLike) {
+            let InputLike::Text(text) = input else {
+                return;
+            };
+            self.0
+                .lock()
+                .unwrap()
+                .push(format!("start {} {text}", agent.name));
+        }
+
+        async fn on_run_end(&self, _agent: &Agent, outcome: &Result<RunResult, AgentsError>) {
+            self.0
+                .lock()
+                .unwrap()
+                .push(format!("end ok={}", outcome.is_ok()));
+        }
+    }
+
+    #[tokio::test]
+    async fn run_hooks_see_the_start_and_the_end_of_a_failed_run() {
+        // No model is configured, so the run fails: both boundaries are still reported.
+        let log = Arc::new(Log::default());
+        let options = RunOptions::new().hooks(log.clone() as Arc<dyn RunHooks>);
+        let _ = Runner::run(&Agent::new("A"), "hi", options).await;
+        let events = log.0.lock().unwrap().clone();
+        assert_eq!(
+            events,
+            vec!["start A hi".to_string(), "end ok=false".to_string()]
+        );
+    }
+
+    /// Fails the first call with a retryable timeout, succeeds afterwards.
+    struct FlakyModel {
+        calls: AtomicU32,
+    }
+
+    #[async_trait]
+    impl Model for FlakyModel {
+        async fn get_response(
+            &self,
+            _request: ModelRequest<'_>,
+        ) -> Result<ModelResponse, ModelError> {
+            let call = self.calls.fetch_add(1, Ordering::SeqCst) + 1;
+            if call == 1 {
+                return Err(ModelError::Timeout(crate::error::ModelTimeoutError {
+                    timeout_seconds: 1.0,
+                }));
+            }
+            Ok(ModelResponse {
+                output: vec![serde_json::json!({
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [{"type": "output_text", "text": "done"}],
+                })],
+                usage: crate::usage::Usage::default(),
+                response_id: None,
+                request_id: None,
+                raw_usage: None,
+            })
+        }
+    }
+
+    #[derive(Default)]
+    struct AttemptLog(Mutex<Vec<String>>);
+
+    #[async_trait]
+    impl RunHooks for AttemptLog {
+        async fn on_llm_attempt(
+            &self,
+            _context: RunContextWrapper,
+            _agent: &Agent,
+            attempt: &LlmAttempt<'_>,
+            outcome: Result<&ModelResponse, &ModelError>,
+        ) {
+            self.0
+                .lock()
+                .unwrap()
+                .push(format!("{}:{}", attempt.attempt, outcome.is_ok()));
+        }
+    }
+
+    #[tokio::test]
+    async fn every_attempt_is_reported_with_its_own_outcome() {
+        let model: Arc<dyn Model> = Arc::new(FlakyModel {
+            calls: AtomicU32::new(0),
+        });
+        let retry =
+            crate::retry::ModelRetrySettings::new(2, crate::retry::retry_policies::network_error());
+        let log = Arc::new(AttemptLog::default());
+        let agent =
+            Agent::new("A")
+                .model(model)
+                .model_settings(crate::model_settings::ModelSettings {
+                    retry: Some(retry),
+                    ..Default::default()
+                });
+        let options = RunOptions::new().hooks(log.clone() as Arc<dyn RunHooks>);
+        let result = Runner::run(&agent, "hi", options).await;
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(
+            log.0.lock().unwrap().clone(),
+            vec!["1:false".to_string(), "2:true".to_string()]
+        );
+    }
+}

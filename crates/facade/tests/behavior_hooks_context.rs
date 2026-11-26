@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{
     input_guardrail, output_guardrail, Agent, AgentHooks, AgentsError, FunctionTool,
-    GuardrailFunctionOutput, InputGuardrailTripwireTriggered, OutputGuardrailTripwireTriggered,
-    RunContextWrapper, RunHooks, RunOptions, Runner, ToolContext,
+    GuardrailFunctionOutput, InputGuardrailTripwireTriggered, ModelSettings,
+    OutputGuardrailTripwireTriggered, RunContextWrapper, RunHooks, RunOptions, Runner, ToolContext,
 };
 
 #[derive(Debug, PartialEq)]
@@ -202,6 +202,8 @@ impl RunHooks for Recorder {
         agent: &Agent,
         _p: Option<&str>,
         _i: &[serde_json::Value],
+        _settings: &ModelSettings,
+        _tools: &[FunctionTool],
     ) {
         self.events
             .lock()

@@ -19,7 +19,7 @@ impl TurnLoop<'_> {
                 .unwrap_or("scripted"),
         );
         let (instructions, input_items) = self.model_input().await?;
-        self.notify_llm_start(instructions.as_deref(), &input_items)
+        self.notify_llm_start(instructions.as_deref(), &input_items, setup)
             .await;
         let (response, early) = self
             .request_response(model, setup, instructions.as_deref(), &input_items)
@@ -70,13 +70,18 @@ impl TurnLoop<'_> {
         &self,
         instructions: Option<&str>,
         input_items: &[ResponseInputItem],
+        setup: &TurnSetup,
     ) {
+        let model_settings = &setup.model_settings;
+        let tools = setup.tools.as_slice();
         if let Some(h) = &self.options.hooks {
             h.on_llm_start(
                 self.context.clone(),
                 &self.current_agent,
                 instructions,
                 input_items,
+                model_settings,
+                tools,
             )
             .await;
         }
@@ -86,6 +91,8 @@ impl TurnLoop<'_> {
                 &self.current_agent,
                 instructions,
                 input_items,
+                model_settings,
+                tools,
             )
             .await;
         }
@@ -120,6 +127,10 @@ impl TurnLoop<'_> {
         let settings_ref = &setup.model_settings;
         let tools_ref = &setup.tools;
         let attempt_flag = Arc::clone(&emitted_unsafe);
+        let hooks = self.options.hooks.clone();
+        let attempt_context = self.context.clone();
+        let attempt_agent = Arc::clone(&self.current_agent);
+        let attempt_number = Arc::new(AtomicU32::new(0));
         let model_fut = crate::retry::call_with_retry(
             crate::retry::RetryCall {
                 settings: settings_ref.retry.as_ref(),
@@ -132,7 +143,16 @@ impl TurnLoop<'_> {
             |request| model.get_retry_advice(request),
             move || {
                 let attempt_flag = Arc::clone(&attempt_flag);
-                async move {
+                let hooks = hooks.clone();
+                let context = attempt_context.clone();
+                let agent = Arc::clone(&attempt_agent);
+                let attempt_number = Arc::clone(&attempt_number);
+                // Boxed: one attempt has its own state machine (the call plus the attempt hook),
+                // and nesting it inline in `request_response` makes a deeply nested run
+                // (`Agent::as_tool`, resumption) overflow the stack in debug builds.
+                let attempt: std::pin::Pin<
+                    Box<dyn std::future::Future<Output = Result<ModelResponse, ModelError>> + Send>,
+                > = Box::pin(async move {
                     let req = ModelRequest {
                         system_instructions: instructions,
                         input: ModelInput::Items(input_items),
@@ -143,8 +163,26 @@ impl TurnLoop<'_> {
                         conversation_id: conversation_ref,
                         output_schema: output_schema_ref,
                     };
-                    attempt_model_call(model, req, events_ref, attempt_flag).await
-                }
+                    let outcome = attempt_model_call(model, req, events_ref, attempt_flag).await;
+                    if let Some(h) = &hooks {
+                        let attempt = attempt_number.fetch_add(1, Ordering::Relaxed) + 1;
+                        h.on_llm_attempt(
+                            context.clone(),
+                            &agent,
+                            &crate::lifecycle::LlmAttempt {
+                                attempt,
+                                system_prompt: instructions,
+                                input_items,
+                                model_settings: settings_ref,
+                                tools: tools_ref,
+                            },
+                            outcome.as_ref(),
+                        )
+                        .await;
+                    }
+                    outcome
+                });
+                attempt
             },
         );
         let model_fut = async move { model_fut.await.map_err(AgentsError::from) };

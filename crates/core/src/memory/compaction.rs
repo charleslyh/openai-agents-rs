@@ -97,6 +97,23 @@ pub trait Summarizer: Send + Sync {
     }
 }
 
+/// Observes a [`ModelSummarizer`] call (Rust-only, X-030).
+///
+/// A summarization is a model call the runner does not see, so it never reaches `RunHooks`. This
+/// is the same shape at the summarizer's own boundary: one event before the call, one after it
+/// with the notes or the error, so an application can log or count the extra call without wrapping
+/// the summarizer in a type of its own.
+#[async_trait]
+pub trait SummarizerHooks: Send + Sync {
+    /// Called before the summarization model call, with the number of items being folded and the
+    /// notes of the earlier compaction, when there is one.
+    async fn on_summarize_start(&self, _items: usize, _previous_summary: Option<&str>) {}
+
+    /// Called once the call finished: the notes it wrote, or the error that ended it. A summarizer
+    /// that returns empty text surfaces here as an error, as it does to the caller.
+    async fn on_summarize_end(&self, _outcome: Result<&str, &AgentsError>) {}
+}
+
 const DEFAULT_SUMMARY_INSTRUCTIONS: &str = "You condense a conversation between a user and an AI \
 assistant into notes that let the assistant continue seamlessly. Write plain text, no preamble. \
 Keep everything needed later: the user's goals and preferences, decisions and their reasons, \
@@ -124,6 +141,7 @@ pub struct ModelSummarizer {
     instructions: String,
     max_tool_chars: usize,
     usage: Arc<Mutex<Usage>>,
+    hooks: Option<Arc<dyn SummarizerHooks>>,
 }
 
 impl ModelSummarizer {
@@ -135,6 +153,7 @@ impl ModelSummarizer {
             instructions: DEFAULT_SUMMARY_INSTRUCTIONS.to_string(),
             max_tool_chars: 1_500,
             usage: Arc::default(),
+            hooks: None,
         }
     }
 
@@ -159,6 +178,12 @@ impl ModelSummarizer {
     /// Tool arguments and results longer than this many characters are cut in the transcript.
     pub fn max_tool_chars(mut self, chars: usize) -> Self {
         self.max_tool_chars = chars;
+        self
+    }
+
+    /// Report every summarization call to `hooks` (Rust-only, X-030).
+    pub fn hooks(mut self, hooks: Arc<dyn SummarizerHooks>) -> Self {
+        self.hooks = Some(hooks);
         self
     }
 }
@@ -244,6 +269,38 @@ impl Summarizer for ModelSummarizer {
         previous_summary: Option<&str>,
         items: &[Value],
     ) -> Result<String, AgentsError> {
+        if let Some(hooks) = &self.hooks {
+            hooks
+                .on_summarize_start(items.len(), previous_summary)
+                .await;
+        }
+        let outcome = self.summarize_notes(previous_summary, items).await;
+        if let Some(hooks) = &self.hooks {
+            hooks
+                .on_summarize_end(match &outcome {
+                    Ok(notes) => Ok(notes.as_str()),
+                    Err(error) => Err(error),
+                })
+                .await;
+        }
+        outcome
+    }
+
+    fn usage(&self) -> Usage {
+        self.usage
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+}
+
+impl ModelSummarizer {
+    /// The model call itself, kept apart so `summarize` can report its outcome to the hooks.
+    async fn summarize_notes(
+        &self,
+        previous_summary: Option<&str>,
+        items: &[Value],
+    ) -> Result<String, AgentsError> {
         let mut prompt = String::new();
         if let Some(previous) = previous_summary {
             prompt.push_str("Existing notes:\n");
@@ -283,13 +340,6 @@ impl Summarizer for ModelSummarizer {
             );
         }
         Ok(text)
-    }
-
-    fn usage(&self) -> Usage {
-        self.usage
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()
     }
 }
 
@@ -643,5 +693,92 @@ mod reducer_session_tests {
             inner.get_items(None).await.unwrap(),
             vec![user("a"), user("c")]
         );
+    }
+}
+
+#[cfg(test)]
+mod summarizer_hook_tests {
+    use std::sync::{Arc, Mutex};
+
+    use async_trait::async_trait;
+
+    use super::*;
+    use crate::items::ModelResponse;
+    use crate::usage::Usage;
+    use serde_json::json;
+
+    /// Answers with fixed text, or fails when `fail` is set.
+    struct NotesModel {
+        fail: bool,
+    }
+
+    #[async_trait]
+    impl Model for NotesModel {
+        async fn get_response(&self, _: ModelRequest<'_>) -> Result<ModelResponse, ModelError> {
+            if self.fail {
+                return Err(ModelError::Behavior("down".into()));
+            }
+            Ok(ModelResponse {
+                output: vec![json!({
+                    "type": "message",
+                    "role": "assistant",
+                    "content": [{"type": "output_text", "text": "notes"}],
+                })],
+                usage: Usage::default(),
+                response_id: None,
+                request_id: None,
+                raw_usage: None,
+            })
+        }
+    }
+
+    #[derive(Default)]
+    struct Log(Mutex<Vec<String>>);
+
+    #[async_trait]
+    impl SummarizerHooks for Log {
+        async fn on_summarize_start(&self, items: usize, previous: Option<&str>) {
+            self.0.lock().unwrap().push(format!(
+                "start {items} {}",
+                if previous.is_some() {
+                    "with notes"
+                } else {
+                    "fresh"
+                }
+            ));
+        }
+
+        async fn on_summarize_end(&self, outcome: Result<&str, &AgentsError>) {
+            self.0.lock().unwrap().push(match outcome {
+                Ok(notes) => format!("end ok {notes}"),
+                Err(error) => format!("end failed {error}"),
+            });
+        }
+    }
+
+    #[tokio::test]
+    async fn a_summarization_reports_its_start_and_its_notes() {
+        let log = Arc::new(Log::default());
+        let summarizer =
+            ModelSummarizer::new(Arc::new(NotesModel { fail: false })).hooks(log.clone());
+        let items = [json!({"role": "user", "content": "hi"})];
+        let notes = summarizer.summarize(None, &items).await;
+        assert_eq!(notes.unwrap(), "notes");
+        assert_eq!(
+            log.0.lock().unwrap().clone(),
+            vec!["start 1 fresh".to_string(), "end ok notes".to_string()]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_summarization_reports_the_error() {
+        let log = Arc::new(Log::default());
+        let summarizer =
+            ModelSummarizer::new(Arc::new(NotesModel { fail: true })).hooks(log.clone());
+        let outcome = summarizer.summarize(Some("earlier notes"), &[]).await;
+        assert!(outcome.is_err());
+        let events = log.0.lock().unwrap().clone();
+        assert_eq!(events[0], "start 0 with notes");
+        assert!(events[1].starts_with("end failed"), "{events:?}");
     }
 }

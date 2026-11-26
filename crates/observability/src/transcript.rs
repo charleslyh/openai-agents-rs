@@ -35,7 +35,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
 use opai_agents_core::{
-    Agent, FunctionTool, ModelResponse, ResponseInputItem, RunContextWrapper, RunHooks, ToolContext,
+    Agent, FunctionTool, ModelResponse, ModelSettings, ResponseInputItem, RunContextWrapper,
+    RunHooks, ToolContext,
 };
 use serde_json::{json, Value};
 
@@ -329,6 +330,8 @@ impl RunHooks for TranscriptRecorder {
         agent: &Agent,
         system_prompt: Option<&str>,
         input_items: &[ResponseInputItem],
+        _model_settings: &ModelSettings,
+        _tools: &[FunctionTool],
     ) {
         let data = self.pick(
             || json!({"system_prompt": system_prompt, "input": input_items}),
@@ -468,6 +471,8 @@ mod tests {
                 &agent,
                 Some("be brief"),
                 &[json!({"role": "user", "content": "hi"})],
+                &ModelSettings::default(),
+                &[] as &[FunctionTool],
             )
             .await;
         hooks.on_agent_end(context, &agent, &json!("done")).await;
@@ -497,6 +502,8 @@ mod tests {
                 &agent,
                 Some("secret prompt"),
                 &[json!({"role": "user", "content": "secret input"})],
+                &ModelSettings::default(),
+                &[] as &[FunctionTool],
             )
             .await;
         hooks
