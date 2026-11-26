@@ -33,16 +33,22 @@ use opai_agents::{Agent, RunOptions, Runner};
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Assistant")
         .instructions("You only respond in haikus.")
-        // you can spicify the model on your own. see `common::model()` for more details
+        // you can specify the model on your own. see `common::model()` for more details
         .model(common::model()?)
-        // using common model settings to disable reasoning by default. 
+        // using common model settings to disable reasoning by default.
         // see `common::model_settings()` for more details
         .model_settings(common::model_settings());
 
     let run_options = RunOptions::new()
+        // using narrator to print the running details other than println one by one
         .hooks(Narrator::new());
 
-    Runner::run(&agent, "Tell me about recursion in programming.", run_options).await?;
+    Runner::run(
+        &agent,
+        "Tell me about recursion in programming.",
+        run_options,
+    )
+    .await?;
 
     Ok(())
 }
