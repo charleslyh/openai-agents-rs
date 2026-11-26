@@ -24,7 +24,10 @@ use common::{paths, print};
 
 use std::sync::Arc;
 
-use opai_agents::{FileSession, InMemorySession, Session, SqliteSession};
+use common::narrator::Narrator;
+use opai_agents::{
+    Agent, FileSession, InMemorySession, RunOptions, Runner, Session, SqliteSession,
+};
 
 const SESSION_ID: &str = "demo";
 
@@ -49,13 +52,30 @@ async fn open(backend: &str, clear: bool) -> Result<Arc<dyn Session>, Box<dyn st
     Ok(session)
 }
 
+/// One run against the session. The narration hooks print the exchange as it happens.
+async fn ask(session: &Arc<dyn Session>, question: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let agent = Agent::new(common::SESSION_AGENT_NAME)
+        .instructions("Answer in one short sentence, using the conversation so far.")
+        .model(common::model()?)
+        .model_settings(common::model_settings());
+    Runner::run(
+        &agent,
+        question,
+        RunOptions::new()
+            .session(Arc::clone(session))
+            .hooks(Narrator::new()),
+    )
+    .await?;
+    Ok(())
+}
+
 /// Store something in a fresh session. Returning drops the handle and agent, so only the
 /// storage survives for `recall_name`.
 async fn remember_name(backend: &str) -> Result<(), Box<dyn std::error::Error>> {
     {
         // Clear leftovers so a previous invocation cannot answer for this one.
         let session = open(backend, true).await?;
-        common::chat::run(&session, "My name is Mina. Remember that.").await?;
+        ask(&session, "My name is Mina. Remember that.").await?;
     }
 
     print::tag("note", "Session dropped");
@@ -68,7 +88,7 @@ async fn recall_name(backend: &str) -> Result<(), Box<dyn std::error::Error>> {
     // `clear = false`: keeping the history is the point of this step.
     let session = open(backend, false).await?;
     print::history(&session, "note").await?;
-    common::chat::run(&session, "What is my name?").await?;
+    ask(&session, "What is my name?").await?;
     Ok(())
 }
 

@@ -76,7 +76,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
 
         for call in &result.interruptions {
-            print::tool_request(&call.tool_name, Some(&call.call_id), &call.arguments);
+            // The resumed run's transcript prints the executed calls; this marks the pause.
+            print::note(&format!(
+                "process 1: pending approval {} {}",
+                call.tool_name, call.arguments
+            ));
         }
         store
             .save(
@@ -114,6 +118,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Delete once resumed, so the same approval cannot be replayed.
     store.delete(KEY).await?;
-    print::run_result(&result);
+    print::run_items(&result);
     Ok(())
 }

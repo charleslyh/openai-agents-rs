@@ -4,7 +4,7 @@
 //! * `CompactingSession` wraps another session and, once the history passes a trigger, replaces
 //!   old exchanges with a model-written summary. The newest exchange(s) stay verbatim.
 //! * The agent code does not change; it only receives a different `Session`.
-//! * A logging `Summarizer` wrapper prints `[compacting]` / `[compacted]` when a compaction really
+//! * `ModelSummarizer::hooks` reports `[compacting]` / `[compacted]` when a compaction really
 //!   happens, so you can see when it fires. Both appear while the run is saved, before the answer.
 //!
 //! Observe: On the third or fourth run a `[compacting]` block appears, then `[compacted]` with the
@@ -19,75 +19,52 @@
 
 mod common;
 
+use common::narrator::Narrator;
 use common::print;
 
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use opai_agents::{
     async_trait, Agent, AgentsError, CompactingSession, InMemorySession, ModelSummarizer,
-    RunOptions, Runner, Session, Summarizer, Usage,
+    RunOptions, Runner, Session, SummarizerHooks,
 };
-use serde_json::Value;
 
-/// Reports a compaction as it happens, by wrapping the summarizer that writes the notes.
+/// Reports a compaction as it happens, straight from the summarizer.
 ///
-/// `CompactingSession` calls `summarize` only after the trigger fires and only when there are
+/// `CompactingSession` calls the summarizer only after the trigger fires and only when there are
 /// exchanges older than `keep_recent_exchanges` to fold, so one call starts one compaction. The
 /// `[compacting]` block goes out before the model call; `[compacted]` follows with the full notes
-/// in the same layout only when it succeeded. `usage` is forwarded so
-/// `CompactingSession::summarizer_usage` still accounts for the extra model call.
-struct LoggingSummarizer {
-    inner: Arc<dyn Summarizer>,
-    started: AtomicUsize,
-}
-
-impl LoggingSummarizer {
-    fn new(inner: Arc<dyn Summarizer>) -> Self {
-        Self {
-            inner,
-            started: AtomicUsize::new(0),
-        }
-    }
-}
+/// in the same layout only when it succeeded.
+#[derive(Default)]
+struct CompactionLog;
 
 #[async_trait]
-impl Summarizer for LoggingSummarizer {
-    async fn summarize(
-        &self,
-        previous_summary: Option<&str>,
-        items: &[Value],
-    ) -> Result<String, AgentsError> {
-        let round = self.started.fetch_add(1, Ordering::Relaxed) + 1;
-        print::tag_block(
-            "compacting",
-            &format!("#{round}: {} older items", items.len()),
-        );
-        let notes = self.inner.summarize(previous_summary, items).await?;
-        print::tag_block("compacted", &notes);
-        Ok(notes)
+impl SummarizerHooks for CompactionLog {
+    async fn on_summarize_start(&self, items: usize, _previous_summary: Option<&str>) {
+        print::tag_block("compacting", &format!("{} older items", items));
     }
 
-    fn usage(&self) -> Usage {
-        self.inner.usage()
+    async fn on_summarize_end(&self, outcome: Result<&str, &AgentsError>) {
+        match outcome {
+            Ok(notes) => print::tag_block("compacted", notes),
+            Err(error) => print::tag_block("compaction failed", &error.to_string()),
+        }
     }
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // One model plays both roles (answering and summarizing); a cheaper one would also do for
-    // the summarizer.
-    let model = common::model()?;
     let agent = Agent::new("Assistant")
         .instructions("Answer in one short sentence.")
-        .model(Arc::clone(&model));
+        .model(common::model()?)
+        .model_settings(common::model_settings());
 
     // The store holds the full history; `CompactingSession` decides when to fold it.
     let store = InMemorySession::shared("compaction-demo");
 
     // The trigger is set low so a compaction shows up within four runs.
-    let inner = ModelSummarizer::new(model);
-    let summarizer = Arc::new(LoggingSummarizer::new(Arc::new(inner)));
+    let summarizer =
+        Arc::new(ModelSummarizer::new(common::model()?).hooks(Arc::new(CompactionLog)));
     let session: Arc<dyn Session> = CompactingSession::new(store.clone(), summarizer)
         .trigger_items(6)
         // Recent turns stay word for word; only older ones are summarized.
@@ -100,10 +77,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "Name one famous tower.",
         "What did we talk about?",
     ] {
-        let options = RunOptions::new().session(Arc::clone(&session));
-        print::user(input);
-        let result = Runner::run(&agent, input, options).await?;
-        print::run_result(&result);
+        Runner::run(
+            &agent,
+            input,
+            RunOptions::new()
+                .hooks(Narrator::new())
+                .session(Arc::clone(&session)),
+        )
+        .await?;
     }
     Ok(())
 }

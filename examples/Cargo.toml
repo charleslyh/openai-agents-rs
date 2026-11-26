@@ -9,7 +9,7 @@ description = "Runnable examples for the Rust OpenAI Agents SDK"
 #
 # Auto-discovery would look for `examples/*.rs` *inside this package* — and since the package
 # directory is itself named `examples`, that means `examples/examples/*.rs`. Hence the explicit
-# `[[example]]` paths: the directory keeps its name, `cargo run --example hello` keeps working, and
+# `[[example]]` paths: the directory keeps its name, `cargo run --example getting_started` keeps working, and
 # the files can sit in `src/` next to the shared `common` module (`mod common;` resolves against
 # the example's own root file, so `src/common/mod.rs` is picked up as before).
 autoexamples = false
@@ -26,7 +26,7 @@ workspace = true
 # run control. The number is the file's prefix and follows this list's order; run
 # `python3 scripts/renumber_examples.py` after adding or removing an example to keep both in sync.
 # The prefixes are *not* part of the target name: `name` stays a bare identifier, so the command is
-# `cargo run -p opai-agents-examples --example hello`, not `--example 01_hello`.
+# `cargo run -p opai-agents-examples --example getting_started`, not `--example 01_getting_started`.
 #
 # Adding a file means adding a section here — which is also where a per-example
 # `required-features` would go if one of them ever needs an extra facade feature. One example per
@@ -36,8 +36,8 @@ workspace = true
 # `mcp` needs the facade's `mcp` feature (declared with the dependency below).
 
 [[example]]
-name = "hello"
-path = "src/01_hello.rs"
+name = "getting_started"
+path = "src/01_getting_started.rs"
 
 # Conversation and memory
 [[example]]

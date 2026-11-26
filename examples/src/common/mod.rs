@@ -9,8 +9,8 @@
 
 #![allow(dead_code)]
 
-pub mod chat;
 pub mod model_calls;
+pub mod narrator;
 pub mod paths;
 pub mod print;
 pub mod spy;
@@ -20,8 +20,8 @@ use std::io;
 use std::sync::Arc;
 
 use opai_agents::{
-    set_default_openai_api, DefaultOpenAiApi, Model, OpenAIChatCompletionsModel,
-    OpenAIResponsesModel,
+    set_default_openai_api, DefaultOpenAiApi, Model, ModelSettings, OpenAIChatCompletionsModel,
+    OpenAIResponsesModel, Reasoning, ReasoningEffort, ReasoningSummary,
 };
 
 /// Name of the agent in the session examples. Stored-history snapshots reuse it so their
@@ -84,6 +84,39 @@ pub fn model() -> Result<Arc<dyn Model>, Box<dyn std::error::Error>> {
     }
 }
 
+/// Default model settings for examples: reasoning off.
+///
+/// `REASONING_EFFORT` picks a level (`none` | `minimal` | `low` | `medium` | `high`, default
+/// `none`); `REASONING` is accepted as a shorthand for `REASONING_EFFORT=high` when it is `1`.
+///
+/// Leaving `ModelSettings.reasoning` at its default is **not** off: the request then carries no
+/// `reasoning_effort`, so the provider applies its own default, and reasoning providers reason.
+/// Sending `reasoning_effort: "none"` is what actually switches it off. The model object does not
+/// own these settings: they live on the agent and are resolved for every turn.
+pub fn model_settings() -> ModelSettings {
+    model_settings_from(
+        std::env::var("REASONING").ok().as_deref(),
+        std::env::var("REASONING_EFFORT").ok().as_deref(),
+    )
+}
+
+fn model_settings_from(enabled: Option<&str>, effort: Option<&str>) -> ModelSettings {
+    let mut settings = ModelSettings::default();
+    settings.reasoning = reasoning(enabled, effort);
+    settings
+}
+
+fn reasoning(enabled: Option<&str>, effort: Option<&str>) -> Option<Reasoning> {
+    let effort = match effort {
+        Some(level) => level,
+        // `REASONING=1` is the older spelling of "think as hard as possible".
+        None if enabled.is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true")) => "high",
+        None => "none",
+    };
+    // Off is an explicit `none`, not an absent field: see `model_settings`.
+    Some(Reasoning::effort(ReasoningEffort::from(effort)).with_summary(ReasoningSummary::Auto))
+}
+
 fn openai_env() -> Result<(String, String, Option<String>), Box<dyn std::error::Error>> {
     let api_key = std::env::var("OPENAI_API_KEY").map_err(|_| "OPENAI_API_KEY is required")?;
     let model_name = std::env::var("OPENAI_MODEL")
@@ -118,5 +151,36 @@ pub fn example_input(default: &str) -> String {
     match std::env::var("EXAMPLE_INPUT") {
         Ok(v) if !v.trim().is_empty() => v,
         _ => default.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reasoning_is_off_unless_switched_on() {
+        // Off is an explicit `none`: an absent field lets the provider reason.
+        for settings in [
+            model_settings_from(None, None),
+            model_settings_from(Some("0"), Some("none")),
+            model_settings_from(Some(""), None),
+        ] {
+            let reasoning = settings.reasoning.expect("an explicit level");
+            assert_eq!(reasoning.effort, Some(ReasoningEffort::None));
+        }
+    }
+
+    #[test]
+    fn reasoning_uses_the_requested_effort() {
+        let low = model_settings_from(Some("1"), Some("low"))
+            .reasoning
+            .unwrap();
+        assert_eq!(low.effort, Some(ReasoningEffort::Low));
+        assert_eq!(low.summary, Some(ReasoningSummary::Auto));
+
+        let default = model_settings_from(Some("true"), None).reasoning.unwrap();
+        assert_eq!(default.effort, Some(ReasoningEffort::High));
+        assert_eq!(default.summary, Some(ReasoningSummary::Auto));
     }
 }

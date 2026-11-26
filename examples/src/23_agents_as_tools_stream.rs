@@ -88,6 +88,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     print::user(&input);
     let result = Runner::run(&orchestrator, input, RunOptions::default()).await?;
 
-    print::run_result(&result);
+    print::run_items(&result);
     Ok(())
 }

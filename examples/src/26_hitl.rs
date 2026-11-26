@@ -87,11 +87,11 @@ async fn run_with_saved_state(
         state = RunState::from_json(&agent.name, stored)?;
 
         for interruption in result.interruptions.clone() {
-            print::tool_request(
-                &interruption.tool_name,
-                Some(&interruption.call_id),
-                &interruption.arguments,
-            );
+            // The final transcript prints executed calls; this line only marks the approval step.
+            print::note(&format!(
+                "approval requested: {} {}",
+                interruption.tool_name, interruption.arguments
+            ));
             if common::confirm("\nDo you approve this tool call?")? {
                 print::note(&format!("approved: {}", interruption.tool_name));
                 state.approve(&interruption, false);
@@ -127,7 +127,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         // `reject(..)` skips the call and tells the model why; `Run` executes it.
         let options = RunOptions::new().resolve_with(|call| async move {
-            print::tool_request(&call.tool_name, None, &call.arguments);
+            // Same reason as above: approval is a status line, the executed call is in the transcript.
+            print::note(&format!(
+                "approval requested: {} {}",
+                call.tool_name, call.arguments
+            ));
             match common::confirm("Do you approve this tool call?") {
                 Ok(true) => ToolResolution::Run,
                 _ => ToolResolution::reject("The user rejected this tool call."),
@@ -136,6 +140,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Runner::run(&agent, input, options).await?
     };
 
-    print::run_result(&result);
+    print::run_items(&result);
     Ok(())
 }

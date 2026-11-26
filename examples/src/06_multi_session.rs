@@ -26,7 +26,8 @@ use common::{paths, print};
 use std::path::Path;
 use std::sync::Arc;
 
-use opai_agents::{Session, SqliteSession};
+use common::narrator::Narrator;
+use opai_agents::{Agent, RunOptions, Runner, Session, SqliteSession};
 
 /// One user of the shared database: `name` is the session id, `colour` is what it remembers.
 struct User {
@@ -53,6 +54,23 @@ fn session_for(path: &Path, user: &str) -> Result<Arc<dyn Session>, Box<dyn std:
     Ok(SqliteSession::open(user, path)?.shared())
 }
 
+/// One run against one session. The narration hooks print the exchange as it happens.
+async fn ask(session: &Arc<dyn Session>, question: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let agent = Agent::new(common::SESSION_AGENT_NAME)
+        .instructions("Answer in one short sentence, using the conversation so far.")
+        .model(common::model()?)
+        .model_settings(common::model_settings());
+    Runner::run(
+        &agent,
+        question,
+        RunOptions::new()
+            .session(Arc::clone(session))
+            .hooks(Narrator::new()),
+    )
+    .await?;
+    Ok(())
+}
+
 /// Steps 1-2: tell each user its colour, then ask each one again in a second pass.
 async fn run_interleaved(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     print::note("interleaved sessions");
@@ -60,12 +78,12 @@ async fn run_interleaved(path: &Path) -> Result<(), Box<dyn std::error::Error>> 
         let session = session_for(path, name)?;
         let message = format!("I am {name}. My favourite colour is {colour}.");
         print::note(name);
-        common::chat::run(&session, &message).await?;
+        ask(&session, &message).await?;
     }
     for user in USERS {
         let session = session_for(path, user.name)?;
         print::note(user.name);
-        common::chat::run(&session, "What is my favourite colour?").await?;
+        ask(&session, "What is my favourite colour?").await?;
     }
     Ok(())
 }
@@ -101,7 +119,7 @@ async fn reopen_sessions(path: &Path) -> Result<(), Box<dyn std::error::Error>> 
     for user in ids {
         let session = session_for(path, user)?;
         print::note(user);
-        common::chat::run(&session, "Remind me: what did I tell you about myself?").await?;
+        ask(&session, "Remind me: what did I tell you about myself?").await?;
     }
     Ok(())
 }

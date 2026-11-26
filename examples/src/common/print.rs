@@ -22,14 +22,14 @@
 //! ends, then printed as adjacent `request` markers followed by adjacent `respond` markers, each
 //! written as `[index][tool][name][id] request/respond`. A response usually carries only the
 //! `call_id`, so the printer remembers `call_id -> name` from the requests and resolves it.
-//! Every colored `[label]` -- `[user]`, `[agent(name)]`, `[note]`, `[stored]`, `[compacting]` --
-//! goes through one shared writer parameterised by [`RoleStyle`]: a transcript keeps the text on
-//! indented lines below its header, a status tag puts it inline or in that same indented block,
-//! and a stored-history snapshot aligns and folds it into a single trimmed line with ellipsis
-//! markers. `[note]` is just one label for plain status lines, not a wrapper around the others.
-//! Long lines wrap at `COLUMNS` (120 by
-//! default) with a matching continuation indent, so terminal wrapping cannot push the text back
-//! to column zero; [`Printer::wrap_width`] overrides it.
+//! Every colored `[label]` -- `[user]`, `[agent(name)]`, `[note]`, `[stored]`, `[compacting]`,
+//! `[final output]` -- goes through one shared writer parameterised by [`RoleStyle`]: a transcript
+//! keeps the text on indented lines below its header, a status tag puts it inline or in that same
+//! indented block, and a stored-history snapshot aligns and folds it into a single trimmed line
+//! with ellipsis markers. `[note]` is just one label for plain status lines, not a wrapper around
+//! the others. Long lines wrap at `COLUMNS` (120 by default) with a matching continuation indent,
+//! so terminal wrapping cannot push the text back to column zero;
+//! [`Printer::wrap_width`] overrides it.
 //!
 //! [`Printer`] is the stateful form used for streaming; the free functions in `print`
 //! cover one-shot prints from places that do not own a printer (tool functions, simple
@@ -40,7 +40,7 @@ use std::collections::HashMap;
 use std::io::{self, IsTerminal, Write};
 use std::sync::Arc;
 
-use opai_agents::{ItemHelpers, RunItem, RunResult, Session};
+use opai_agents::{ItemHelpers, OutputOrigin, RunEnd, RunItem, RunResult, Session};
 use serde_json::Value;
 
 const INDENT: &str = "    ";
@@ -253,7 +253,7 @@ struct ToolEntry {
 }
 
 /// Stateful writer for one agent's transcript in one run.
-pub struct Printer<W: Write> {
+pub(crate) struct Printer<W: Write> {
     out: W,
     agent: String,
     agent_printed: bool,
@@ -338,47 +338,54 @@ impl<W: Write> Printer<W> {
 
     /// Print a user input block (not part of a turn).
     pub fn user(&mut self, text: &str) -> io::Result<()> {
-        self.user_styled(text, &RoleStyle::default())
+        write_user(self, text)
     }
 
     /// Print a user input block with a custom layout.
     pub fn user_styled(&mut self, text: &str, style: &RoleStyle) -> io::Result<()> {
-        self.role_styled("user", text, style)
+        write_user_styled(self, text, style)
     }
 
     /// Print one `[label]` block (header + text) with a custom layout.
-    ///
-    /// Stored-history snapshots use this for their `[user]` and `[agent(name)]` entries, so they
-    /// share the transcript's labels and writer instead of inventing a second tag format.
     pub fn role_styled(&mut self, label: &str, text: &str, style: &RoleStyle) -> io::Result<()> {
-        self.role_block(label, self.palette.role, Some(text), style)
+        write_role(self, label, text, style)
     }
 
     /// Print (once per agent) the header that contains the following turn blocks.
     ///
     /// Calling it with the current name is a no-op, so a stream can announce its agent before
-    /// every delta without breaking up an open reasoning or text block.
+    /// every delta without breaking up an open reasoning or text block. A different name is a
+    /// handoff: it gets its own header.
     pub fn agent(&mut self, name: &str) -> io::Result<()> {
-        if name.is_empty() {
-            self.agent_printed = true;
-            return Ok(());
-        }
-        if self.agent_printed && self.agent == name {
-            return Ok(());
-        }
+        write_agent(self, name)
+    }
+
+    /// Print a bare `[agent]` header, once, for a run whose agent name is not known.
+    ///
+    /// A model sees its input and output but not the name of the agent that owns it, so a
+    /// narrating model without a name announces the agent anonymously.
+    pub fn unnamed_agent(&mut self) -> io::Result<()> {
+        write_unnamed_agent(self)
+    }
+
+    /// Begin a new run on the same writer: turn 1, no agent header yet, no remembered tool calls.
+    pub fn restart(&mut self, agent: impl Into<String>) -> io::Result<()> {
         self.flush_tools()?;
-        self.agent = name.to_string();
-        self.write_agent()
+        self.agent = agent.into();
+        self.agent_printed = false;
+        self.turn = 1;
+        self.tool_names.clear();
+        Ok(())
     }
 
     /// Print a reasoning block in dim text.
     pub fn reasoning(&mut self, text: &str) -> io::Result<()> {
-        self.block(Section::Reasoning, text)
+        write_reasoning(self, text)
     }
 
     /// Print a formal agent message block.
     pub fn text(&mut self, text: &str) -> io::Result<()> {
-        self.block(Section::Text, text)
+        write_text(self, text)
     }
 
     /// Queue a tool-call request. It is written with the other requests when the tool phase ends.
@@ -389,17 +396,7 @@ impl<W: Write> Printer<W> {
         call_id: Option<&str>,
         arguments: impl Into<Payload<'a>>,
     ) -> io::Result<()> {
-        if let Some(call_id) = call_id {
-            self.tool_names
-                .insert(call_id.to_string(), name.to_string());
-        }
-        self.pending_tools.push(ToolEntry {
-            kind: ToolKind::Request,
-            name: name.to_string(),
-            call_id: call_id.map(str::to_string),
-            payload: render(arguments.into(), self.pretty),
-        });
-        Ok(())
+        write_tool_request(self, name, call_id, arguments)
     }
 
     /// Queue a tool-call response. It is written with the other responses when the tool phase ends.
@@ -411,14 +408,7 @@ impl<W: Write> Printer<W> {
         call_id: Option<&str>,
         output: impl Into<Payload<'a>>,
     ) -> io::Result<()> {
-        let resolved = call_id.and_then(|id| self.tool_names.get(id).cloned());
-        self.pending_tools.push(ToolEntry {
-            kind: ToolKind::Respond,
-            name: resolved.unwrap_or_else(|| name.to_string()),
-            call_id: call_id.map(str::to_string),
-            payload: render(output.into(), self.pretty),
-        });
-        Ok(())
+        write_tool_respond(self, name, call_id, output)
     }
 
     /// Print a plain status line under the `[note]` label.
@@ -426,16 +416,12 @@ impl<W: Write> Printer<W> {
     /// A single line shares the header, with its text at the 8-space body column; multi-line
     /// notes keep the indented block.
     pub fn note(&mut self, text: &str) -> io::Result<()> {
-        let style = if text.lines().count() == 1 {
-            RoleStyle {
-                inline: true,
-                content_column: BODY_INDENT.len(),
-                ..Default::default()
-            }
-        } else {
-            RoleStyle::default()
-        };
-        self.role_block("note", self.palette.note, Some(text), &style)
+        write_note(self, text)
+    }
+
+    /// Print the usage of the current turn as `[n][usage] text`, in the tool marker layout.
+    pub fn usage(&mut self, text: &str) -> io::Result<()> {
+        write_usage(self, text)
     }
 
     /// Print one colored `[label]` and its text on the same line, e.g. `[stored] 4 stored items`.
@@ -443,11 +429,7 @@ impl<W: Write> Printer<W> {
     /// The same shared writer as `[user]`, `[agent(name)]` and `[note]`, so a status label stands
     /// on its own instead of being wrapped in a redundant `[note]` prefix.
     pub fn tag(&mut self, label: &str, text: &str) -> io::Result<()> {
-        let style = RoleStyle {
-            inline: true,
-            ..Default::default()
-        };
-        self.role_block(label, self.palette.note, Some(text), &style)
+        write_tag(self, label, text)
     }
 
     /// Print a colored `[label]` header and the full text in the indented `[user]`-style block.
@@ -455,7 +437,7 @@ impl<W: Write> Printer<W> {
     /// Nothing is trimmed or cut: every line of the text keeps its own indented line, and long
     /// lines wrap instead of being shortened. Use it for content worth reading in full.
     pub fn tag_block(&mut self, label: &str, text: &str) -> io::Result<()> {
-        self.role_block(label, self.palette.note, Some(text), &RoleStyle::default())
+        write_tag_block(self, label, text)
     }
 
     /// Write a colored `[label]` and account for its visible width. Shared by every label --
@@ -680,38 +662,162 @@ impl<W: Write> Printer<W> {
     }
 }
 
+// Atomic writers: every piece of transcript text is produced here, and `Printer`'s methods only
+// track state and delegate. Keeping the layout in one layer means the state machine (turn number,
+// agent header, queued tool markers, open section) never has to know how a label or a block looks.
+
+/// A user input block (not part of a turn).
+pub(crate) fn write_user<W: Write>(printer: &mut Printer<W>, text: &str) -> io::Result<()> {
+    write_user_styled(printer, text, &RoleStyle::default())
+}
+
+/// A user input block with a custom layout.
+pub(crate) fn write_user_styled<W: Write>(
+    printer: &mut Printer<W>,
+    text: &str,
+    style: &RoleStyle,
+) -> io::Result<()> {
+    write_role(printer, "user", text, style)
+}
+
+/// One `[label]` block (header + text) with a custom layout.
+pub(crate) fn write_role<W: Write>(
+    printer: &mut Printer<W>,
+    label: &str,
+    text: &str,
+    style: &RoleStyle,
+) -> io::Result<()> {
+    printer.role_block(label, printer.palette.role, Some(text), style)
+}
+
+/// The agent header, once per agent and again after a handoff.
+pub(crate) fn write_agent<W: Write>(printer: &mut Printer<W>, name: &str) -> io::Result<()> {
+    if name.is_empty() {
+        printer.agent_printed = true;
+        return Ok(());
+    }
+    if printer.agent_printed && printer.agent == name {
+        return Ok(());
+    }
+    printer.flush_tools()?;
+    if printer.agent != name {
+        printer.agent = name.to_string();
+        printer.agent_printed = false;
+    }
+    printer.write_agent()
+}
+
+/// A bare `[agent]` header for a run whose agent name is unknown.
+pub(crate) fn write_unnamed_agent<W: Write>(printer: &mut Printer<W>) -> io::Result<()> {
+    if printer.agent_printed {
+        return Ok(());
+    }
+    printer.flush_tools()?;
+    printer.role_block("agent", printer.palette.role, None, &RoleStyle::default())?;
+    printer.agent_printed = true;
+    Ok(())
+}
+
+/// A reasoning block in dim text.
+pub(crate) fn write_reasoning<W: Write>(printer: &mut Printer<W>, text: &str) -> io::Result<()> {
+    printer.block(Section::Reasoning, text)
+}
+
+/// A formal agent message block.
+pub(crate) fn write_text<W: Write>(printer: &mut Printer<W>, text: &str) -> io::Result<()> {
+    printer.block(Section::Text, text)
+}
+
+/// Queue a tool-call request; the tool phase writes it with the other requests.
+pub(crate) fn write_tool_request<'a, W: Write, P: Into<Payload<'a>>>(
+    printer: &mut Printer<W>,
+    name: &str,
+    call_id: Option<&str>,
+    arguments: P,
+) -> io::Result<()> {
+    if let Some(call_id) = call_id {
+        printer
+            .tool_names
+            .insert(call_id.to_string(), name.to_string());
+    }
+    printer.pending_tools.push(ToolEntry {
+        kind: ToolKind::Request,
+        name: name.to_string(),
+        call_id: call_id.map(str::to_string),
+        payload: render(arguments.into(), printer.pretty),
+    });
+    Ok(())
+}
+
+/// Queue a tool-call response; the tool phase writes it with the other responses.
+pub(crate) fn write_tool_respond<'a, W: Write, P: Into<Payload<'a>>>(
+    printer: &mut Printer<W>,
+    name: &str,
+    call_id: Option<&str>,
+    output: P,
+) -> io::Result<()> {
+    let resolved = call_id.and_then(|id| printer.tool_names.get(id).cloned());
+    printer.pending_tools.push(ToolEntry {
+        kind: ToolKind::Respond,
+        name: resolved.unwrap_or_else(|| name.to_string()),
+        call_id: call_id.map(str::to_string),
+        payload: render(output.into(), printer.pretty),
+    });
+    Ok(())
+}
+
+/// A plain `[note]` line, inline when it is one line.
+pub(crate) fn write_note<W: Write>(printer: &mut Printer<W>, text: &str) -> io::Result<()> {
+    let style = if text.lines().count() == 1 {
+        RoleStyle {
+            inline: true,
+            content_column: BODY_INDENT.len(),
+            ..Default::default()
+        }
+    } else {
+        RoleStyle::default()
+    };
+    printer.role_block("note", printer.palette.note, Some(text), &style)
+}
+
+/// `[n][usage] text` in the tool-marker layout.
+pub(crate) fn write_usage<W: Write>(printer: &mut Printer<W>, text: &str) -> io::Result<()> {
+    printer.flush_tools()?;
+    let color = printer.palette.note;
+    let label = format!("[{}][usage] {text}", printer.turn);
+    printer.marker(&label, color)
+}
+
+/// One `[label] text` line.
+pub(crate) fn write_tag<W: Write>(
+    printer: &mut Printer<W>,
+    label: &str,
+    text: &str,
+) -> io::Result<()> {
+    let style = RoleStyle {
+        inline: true,
+        ..Default::default()
+    };
+    printer.role_block(label, printer.palette.note, Some(text), &style)
+}
+
+/// A `[label]` header with the full text in the indented block.
+pub(crate) fn write_tag_block<W: Write>(
+    printer: &mut Printer<W>,
+    label: &str,
+    text: &str,
+) -> io::Result<()> {
+    printer.role_block(
+        label,
+        printer.palette.note,
+        Some(text),
+        &RoleStyle::default(),
+    )
+}
+
 /// Print one user input block.
 pub fn user(text: &str) {
     let _ = Printer::new("").user(text);
-}
-
-/// Print the run's reasoning and its final answer.
-///
-/// The header uses `last_agent_name`, which is the agent that actually produced the answer after
-/// any handoff. The answer comes from the run: `final_output_as_str()` for plain text, pretty JSON
-/// for structured output, and nothing for an interrupted run's `null`. Reasoning items from
-/// `new_items` are printed before it, so examples that show only the answer still print thinking.
-///
-/// Do not mix this with tool-local `tool_request` / `tool_respond` calls: those print during the
-/// run, while this prints afterwards, so requests and responses end up separated and every block
-/// keeps turn 1. For a full transcript with tool calls and turn numbers, use [`run_items`].
-pub fn run_result(result: &RunResult) {
-    let output = match result.final_output_as_str() {
-        Some(text) => text.to_string(),
-        None => structured_output_text(&result.final_output),
-    };
-    let mut printer = Printer::new(result.last_agent_name.as_str());
-    for item in &result.new_items {
-        let _ = write_reasoning_item(&mut printer, item);
-    }
-    let _ = printer.text(&output);
-}
-
-fn structured_output_text(value: &Value) -> String {
-    if value.is_null() {
-        return String::new();
-    }
-    serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
 }
 
 /// Print a short status line under the plain `[note]` label.
@@ -746,9 +852,9 @@ pub fn tool_respond<'a>(name: &str, call_id: Option<&str>, output: impl Into<Pay
 /// Print the readable part of a session's stored history through the shared `[user]` /
 /// `[agent(name)]` blocks.
 ///
-/// Unlike [`transcript`], this reads stored history (possibly across many runs) rather than the
-/// new items of one run. The blocks are indented under one `[label]` status line, their text
-/// starts at one aligned column, and long messages are folded into one trimmed line. Reasoning
+/// This reads stored history (possibly across many runs) rather than the new items of one run.
+/// The blocks are indented under one `[label]` status line, their text starts at one aligned
+/// column, and long messages are folded into one trimmed line. Reasoning
 /// items are printed too: their text usually lives in `summary` rather than `content`. The label
 /// reports both the number of lines shown and the number of items actually stored, in case an
 /// item (e.g. a tool call) carries no text at all.
@@ -817,7 +923,7 @@ fn history_summary(shown: usize, stored: usize) -> String {
 /// Responses reasoning items keep it in `summary`, Chat Completions ones in `content`; either
 /// field may be a plain string or an array of `{"text": ..}` parts. Both `stored_item_text` and
 /// `reasoning_text` use this, so a reasoning item is never dropped because of its shape.
-fn item_text(value: &Value) -> String {
+pub(crate) fn item_text(value: &Value) -> String {
     let mut pieces = Vec::new();
     for key in ["content", "summary"] {
         let text = match &value[key] {
@@ -845,31 +951,21 @@ fn stored_item_text(item: &Value) -> (String, String) {
     (role, item_text(item))
 }
 
-/// Print a completed run: user input, agent header and every transcript item in order.
-///
-/// Equivalent to [`user`] followed by [`run_items`]. Callers that want the question on screen
-/// before the model responds should call those two separately, around the run.
-///
-/// The agent name comes from the run itself: the first non-empty item's `agent_name`, falling
-/// back to `last_agent_name`. `input` stays explicit because [`RunResult::input`] is an
-/// `InputLike` that may hold pre-built items instead of one text.
-pub fn transcript(input: &str, result: &RunResult) {
-    user(input);
-    run_items(result);
-}
-
-/// Print only the items of a completed run: reasoning, tool calls and the answer.
+/// Print a completed run's items, then its final output when the items do not already show it.
 ///
 /// Use it after [`user`] has echoed the input, so the question is visible while the model is
-/// working. The agent header is still derived from the run itself.
+/// working. The agent header is derived from the run itself. Reasoning, tool calls and the model's
+/// messages come from `new_items`; a `[final output]` block is added only when
+/// `RunResult::summary()` says the final value is not what those items show, so a plain answer is
+/// never printed twice.
 pub fn run_items(result: &RunResult) {
-    let mut printer = Printer::new(transcript_agent(result));
+    let mut printer = Printer::new(agent_name_for_result(result));
     if let Err(error) = write_run_items(&mut printer, result) {
         note(&format!("could not format the transcript: {error}"));
     }
 }
 
-fn transcript_agent(result: &RunResult) -> &str {
+fn agent_name_for_result(result: &RunResult) -> &str {
     result
         .new_items
         .iter()
@@ -878,13 +974,69 @@ fn transcript_agent(result: &RunResult) -> &str {
         .unwrap_or(result.last_agent_name.as_str())
 }
 
-/// Print every item of a completed run through the shared writer.
+/// Print every item of a completed run through the shared writer, then the final output when the
+/// items do not already show it.
 ///
-/// [`run_items`] owns a printer and calls this; helpers that hold their own printer (e.g.
-/// `chat::run`) call it directly. Either way reasoning, tool calls and the answer come from one
-/// path, so a caller never drops reasoning by printing only the final answer.
-pub fn write_run_items<W: Write>(printer: &mut Printer<W>, result: &RunResult) -> io::Result<()> {
-    write_items(printer, &result.new_items)
+/// [`run_items`] owns a printer and calls this; helpers that hold their own printer can call it
+/// directly. Either way reasoning, tool calls and the answer come from one path, so a caller never
+/// drops reasoning by printing only the final answer.
+fn write_run_items<W: Write>(printer: &mut Printer<W>, result: &RunResult) -> io::Result<()> {
+    write_items(printer, &result.new_items)?;
+    if let Some(value) = final_output_not_in_items(result) {
+        write_final_output_block(printer, &value)?;
+    }
+    Ok(())
+}
+
+/// The `[final output]` block: the value that the run actually returned to its caller.
+fn write_final_output_block<W: Write>(printer: &mut Printer<W>, value: &Value) -> io::Result<()> {
+    printer.tag_block("final output", &final_output_text(value))
+}
+
+/// The final value when the printed items do not show it, otherwise `None`.
+///
+/// `RunResult::summary()` is the same view a streamed run receives as its last event. A plain text
+/// answer from a model message was already printed by `write_items`. The other cases are facts
+/// only the summary knows: an output guardrail rewrote the value (the message keeps the model's
+/// text), tool results became the answer without a message, or the value is structured (the
+/// message carries compact JSON). Interrupted and cancelled runs have no final output to show.
+fn final_output_not_in_items(result: &RunResult) -> Option<Value> {
+    match result.summary().end {
+        RunEnd::Completed(output)
+            if final_output_differs(
+                output.rewritten_by.as_deref(),
+                &output.origin,
+                &output.value,
+            ) =>
+        {
+            Some(output.value)
+        }
+        _ => None,
+    }
+}
+
+/// The three facts the summary states, kept separate so the condition is testable without a
+/// `RunResult`: a rewrite leaves the model's text in the items, a tool-result answer has no
+/// message item, and a structured value was printed by the model as compact JSON.
+fn final_output_differs(rewritten_by: Option<&str>, origin: &OutputOrigin, value: &Value) -> bool {
+    rewritten_by.is_some()
+        || !matches!(origin, OutputOrigin::Message)
+        || !matches!(value, Value::String(_) | Value::Null)
+}
+
+/// Text form of a final output: plain text as-is, structured values as pretty JSON, `null` empty.
+fn final_output_text(value: &Value) -> String {
+    match value.as_str() {
+        Some(text) => text.to_string(),
+        None => structured_output_text(value),
+    }
+}
+
+fn structured_output_text(value: &Value) -> String {
+    if value.is_null() {
+        return String::new();
+    }
+    serde_json::to_string_pretty(value).unwrap_or_else(|_| value.to_string())
 }
 
 fn write_items<W: Write>(printer: &mut Printer<W>, items: &[RunItem]) -> io::Result<()> {
@@ -927,8 +1079,7 @@ pub(crate) fn reasoning_text(item: &RunItem) -> String {
     item_text(item.raw_item())
 }
 
-/// Print one item's reasoning text, if it is a reasoning item with content. Shared by full
-/// transcripts and by [`run_result`], which prints only reasoning plus the answer.
+/// Print one item's reasoning text, if it is a reasoning item with content.
 fn write_reasoning_item<W: Write>(printer: &mut Printer<W>, item: &RunItem) -> io::Result<()> {
     if let RunItem::Reasoning(_) = item {
         let text = reasoning_text(item);
@@ -939,7 +1090,7 @@ fn write_reasoning_item<W: Write>(printer: &mut Printer<W>, item: &RunItem) -> i
     Ok(())
 }
 
-fn tool_call_parts(value: &Value) -> (String, String, String) {
+pub(crate) fn tool_call_parts(value: &Value) -> (String, String, String) {
     let name = value["name"].as_str().unwrap_or("tool").to_string();
     let arguments = value["arguments"]
         .as_str()
@@ -980,6 +1131,23 @@ mod tests {
         action(&mut printer);
         printer.finish().unwrap();
         String::from_utf8(printer.out).unwrap()
+    }
+
+    #[test]
+    fn switching_agents_prints_the_new_header_and_repeating_a_name_does_not() {
+        let output = printed("", |p| {
+            p.agent("Triage").unwrap();
+            p.agent("Triage").unwrap();
+            p.text("handing over").unwrap();
+            p.agent("Billing").unwrap();
+            p.text("you owe 10").unwrap();
+        });
+        assert_eq!(output.matches("[agent(Triage)]").count(), 1, "{output}");
+        assert_eq!(output.matches("[agent(Billing)]").count(), 1, "{output}");
+        assert!(
+            output.find("handing over").unwrap() < output.find("[agent(Billing)]").unwrap(),
+            "{output}"
+        );
     }
 
     #[test]
@@ -1153,12 +1321,67 @@ mod tests {
     }
 
     #[test]
-    fn structured_final_output_is_pretty_json_and_null_is_empty() {
+    fn final_output_text_keeps_plain_text_and_pretty_prints_json() {
+        assert_eq!(final_output_text(&json!("answer")), "answer");
         assert_eq!(
-            structured_output_text(&json!({"temp": 18})),
+            final_output_text(&json!({"temp": 18})),
             "{\n  \"temp\": 18\n}"
         );
-        assert_eq!(structured_output_text(&Value::Null), "");
+        assert_eq!(final_output_text(&Value::Null), "");
+    }
+
+    #[test]
+    fn final_output_is_extra_only_when_the_items_cannot_show_it() {
+        // A plain text answer from a model message is already printed by write_items.
+        assert!(!final_output_differs(
+            None,
+            &OutputOrigin::Message,
+            &json!("answer")
+        ));
+        // An interrupted or cancelled run has no final output to add.
+        assert!(!final_output_differs(
+            None,
+            &OutputOrigin::Message,
+            &Value::Null
+        ));
+        // A guardrail rewrite left the model's own text in the items.
+        assert!(final_output_differs(
+            Some("redact"),
+            &OutputOrigin::Message,
+            &json!("answer")
+        ));
+        // Tool results became the answer without a message item.
+        assert!(final_output_differs(
+            None,
+            &OutputOrigin::ToolResults {
+                call_ids: vec!["call_1".into()]
+            },
+            &json!("sunny")
+        ));
+        // A structured value was printed by the model as compact JSON.
+        assert!(final_output_differs(
+            None,
+            &OutputOrigin::Message,
+            &json!({"temp": 18})
+        ));
+    }
+
+    #[test]
+    fn final_output_block_prints_the_value_under_its_own_label() {
+        let output = printed("A", |p| {
+            p.agent("A").unwrap();
+            write_final_output_block(p, &json!({"temp": 18})).unwrap();
+        });
+        assert_eq!(
+            output,
+            concat!(
+                "[agent(A)]\n",
+                "[final output]\n",
+                "        {\n",
+                "          \"temp\": 18\n",
+                "        }\n",
+            )
+        );
     }
 
     #[test]

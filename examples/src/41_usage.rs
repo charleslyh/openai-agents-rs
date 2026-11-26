@@ -32,7 +32,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let input = "Summarise what an agent SDK does.";
     print::user(input);
     let result = Runner::run(&agent, input, options).await?;
-    print::run_result(&result);
+    print::run_items(&result);
 
     // A run with tools makes several model calls, so `requests` can exceed one.
     let usage = &result.usage;

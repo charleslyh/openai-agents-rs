@@ -107,11 +107,11 @@ To talk to a server that needs no key, or to route several servers by model pref
 The examples live in [`examples/`](./examples) — a workspace member of their own, so they depend
 on `opai-agents` the way your project would rather than reaching into the SDK's internals.
 
-Ordered like the web demo's capability checklist, one knowledge point per example. The number is the file's prefix in `examples/src/` (`01_hello.rs`); the command takes the bare name.
+Ordered like the web demo's capability checklist, one knowledge point per example. The number is the file's prefix in `examples/src/` (`01_getting_started.rs`); the command takes the bare name.
 
 | # | Example | Checklist group | What it shows |
 |---|---------|-----------------|----------------|
-| 01 | `hello` | — | Minimal `Agent` + `Runner::run` |
+| 01 | `getting_started` | — | Minimal `Agent` + `Runner::run` |
 | 02 | `streamed` | Conversation and memory | `Runner::run_streamed` events (streaming output) |
 | 03 | `memory` | Conversation and memory | `Session` multi-turn memory |
 | 04 | `compaction` | Conversation and memory | `CompactingSession` context compaction |
@@ -170,7 +170,7 @@ The rest need `OPENAI_API_KEY` and `OPENAI_MODEL` in the environment; `OPENAI_BA
 `OPENAI_API` (`chat_completions` | `responses`) are optional.
 
 ```bash
-cargo run -p opai-agents-examples --example hello
+cargo run -p opai-agents-examples --example getting_started
 cargo run -p opai-agents-examples --example tool_cap_function
 
 OPENAI_API=responses cargo run -p opai-agents-examples --example tool_cap_function

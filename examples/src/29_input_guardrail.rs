@@ -66,7 +66,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let input = common::example_input("What is the capital of France?");
     print::user(&input);
     match Runner::run(&agent, input, RunOptions::default()).await {
-        Ok(result) => print::run_result(&result),
+        Ok(result) => print::run_items(&result),
         // A trip is an error, not an answer, so it must not be shown as one.
         Err(AgentsError::InputGuardrailTripwire(triggered)) => {
             let InputGuardrailTripwireTriggered { result } = *triggered;

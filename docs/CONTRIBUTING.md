@@ -49,8 +49,8 @@ problem does not arise. The list is `DEV_ONLY_DEPS` in the script; it gets no en
 
 Two traps worth knowing:
 
-- Run an example with `cargo run -p opai-agents-examples --example hello`. A bare
-  `cargo run --example hello` fails: the workspace has more than one default member, so cargo
+- Run an example with `cargo run -p opai-agents-examples --example getting_started`. A bare
+  `cargo run --example getting_started` fails: the workspace has more than one default member, so cargo
   cannot tell which package you mean.
 - Build them with `cargo build -p opai-agents-examples --examples`; CI does this so a breaking
   change to the public API cannot land unnoticed.

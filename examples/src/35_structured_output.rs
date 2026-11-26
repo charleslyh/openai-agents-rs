@@ -52,8 +52,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     print::user(question);
     let result = Runner::run(&agent, question, RunOptions::default()).await?;
 
-    // The untyped view: the validated JSON, pretty-printed.
-    print::run_result(&result);
+    // The message shows the compact JSON the model wrote; `run_items` adds a `[final output]`
+    // block with the validated value pretty-printed.
+    print::run_items(&result);
 
     // The typed view: this is what application code would use.
     let report: WeatherReport = result.final_output_as::<WeatherReport>()?;

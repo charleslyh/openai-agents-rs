@@ -15,17 +15,17 @@
 
 mod common;
 
-use common::print;
-
 use std::sync::Arc;
 
+use common::narrator::Narrator;
 use opai_agents::{Agent, InMemorySession, RunOptions, Runner, Session};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Assistant")
         .instructions("Answer in one short sentence.")
-        .model(common::model()?);
+        .model(common::model()?)
+        .model_settings(common::model_settings());
 
     // In-memory storage is enough to show the idea; it is lost when the program exits
     // (see `05_session_resume` for storage that outlives the process).
@@ -36,10 +36,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "What is my favourite colour?",
     ] {
         // Reusing one session handle is what links the runs together.
-        let options = RunOptions::new().session(Arc::clone(&session));
-        print::user(input);
-        let result = Runner::run(&agent, input, options).await?;
-        print::run_result(&result);
+        Runner::run(
+            &agent,
+            input,
+            RunOptions::new()
+                .hooks(Narrator::new())
+                .session(Arc::clone(&session)),
+        )
+        .await?;
     }
     Ok(())
 }

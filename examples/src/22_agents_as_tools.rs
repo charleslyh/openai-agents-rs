@@ -103,6 +103,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let synthesizer_result = Runner::run(&synthesizer, synth_input, RunOptions::default()).await?;
 
-    print::run_result(&synthesizer_result);
+    print::run_items(&synthesizer_result);
     Ok(())
 }

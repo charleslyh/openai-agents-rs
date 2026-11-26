@@ -23,11 +23,8 @@ use opai_agents::{function_tool, Agent, RunOptions, Runner};
 // Pausing for approval suits actions with side effects (money, deletes, e-mail).
 #[function_tool(needs_approval)]
 async fn pay(invoice_id: String) -> String {
-    print::tool_request(
-        "pay",
-        None,
-        &serde_json::json!({ "invoice_id": invoice_id }),
-    );
+    // The final transcript prints this call; this line only marks that the tool really ran.
+    print::note(&format!("pay executed for {invoice_id}"));
     format!("paid:{invoice_id}")
 }
 
@@ -52,7 +49,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Decisions are recorded on the state, which is then handed back to the runner.
         let mut state = result.to_state()?;
         for item in result.interruptions.clone() {
-            print::tool_request(&item.tool_name, Some(&item.call_id), &item.arguments);
+            // The final transcript prints the executed calls; this marks the approval step.
+            print::note(&format!(
+                "approval requested: {} {}",
+                item.tool_name, item.arguments
+            ));
             if common::confirm("approve (sticky for rest of run)?")? {
                 // This is the point of the example: later `pay` calls run without asking.
                 state.approve(&item, true);
@@ -66,6 +67,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         result = Runner::run_state(&agent, state, RunOptions::default()).await?;
     }
 
-    print::run_result(&result);
+    print::run_items(&result);
     Ok(())
 }
