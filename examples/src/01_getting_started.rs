@@ -1,22 +1,24 @@
 //! Getting started: the smallest useful agent
 //!
-//! Four things, and nothing else: build an agent, give it a persona and a model, run it once,
-//! read the conversation as it happens.
+//! Four things, and nothing else: build an agent, give it a persona and a model, run it once, read
+//! the result.
 //!
 //! * `Agent::new(name)` is the whole state: persona, model, tools, settings. Building one makes no
 //!   request.
-//! * `instructions` are sent as the system prompt on every call, so the persona holds for the
-//!   whole run.
+//! * `instructions` are sent as the system prompt on every call, so the persona holds for the whole
+//!   run.
 //! * `Runner::run` drives the run to completion (model call, any tools, the final answer) and
-//!   returns a `RunResult` holding the final output, the items, the usage.
-//! * The terminal transcript is not this file's job: `Narrator` is a `RunHooks`, and hooks observe
-//!   a run without changing it. Remove `.hooks(..)` and the run is silent but identical.
+//!   returns a [`RunResult`]. This is the value an application works with: `final_output` for the
+//!   answer, `usage` for the tokens, `new_items` for what happened step by step.
+//! * Printing is the example's job, not the SDK's: `print::user` echoes the question and
+//!   `print::run_items` renders the result. Neither changes what the run returned.
 //!
 //! `common::model()` builds the model from the environment; `common::model_settings()` is the
 //! harness default of reasoning off, which keeps the reply short.
 //!
-//! Observe: one `[user]` block and one reply written as a haiku (three short lines). That the
-//!   persona from `instructions` took effect is the pass condition.
+//! Observe: one `[user]` block and one reply written as a haiku (three short lines), then a
+//!   `[result]` line read straight from `RunResult::final_output`. That the persona from
+//!   `instructions` took effect is the pass condition.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -26,29 +28,26 @@
 
 mod common;
 
-use common::narrator::Narrator;
+use common::print;
 use opai_agents::{Agent, RunOptions, Runner};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Assistant")
         .instructions("You only respond in haikus.")
-        // you can specify the model on your own. see `common::model()` for more details
         .model(common::model()?)
-        // using common model settings to disable reasoning by default.
-        // see `common::model_settings()` for more details
         .model_settings(common::model_settings());
 
-    let run_options = RunOptions::new()
-        // using narrator to print the running details other than println one by one
-        .hooks(Narrator::new());
+    let input = "Tell me about recursion in programming.";
+    print::user(input);
 
-    Runner::run(
-        &agent,
-        "Tell me about recursion in programming.",
-        run_options,
-    )
-    .await?;
+    // The result is the SDK's real output: hold on to it.
+    let result = Runner::run(&agent, input, RunOptions::new()).await?;
 
+    // A readable transcript: reasoning, tool calls and the model's messages.
+    print::run_items(&result);
+
+    // The same answer as data, which is what an application actually uses.
+    print::tag("result", &result.final_output.to_string());
     Ok(())
 }

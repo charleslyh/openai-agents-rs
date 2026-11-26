@@ -19,7 +19,6 @@
 
 mod common;
 
-use common::narrator::Narrator;
 use common::print;
 
 use std::sync::Arc;
@@ -77,14 +76,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "Name one famous tower.",
         "What did we talk about?",
     ] {
-        Runner::run(
+        print::user(input);
+        let result = Runner::run(
             &agent,
             input,
-            RunOptions::new()
-                .hooks(Narrator::new())
-                .session(Arc::clone(&session)),
+            RunOptions::new().session(Arc::clone(&session)),
         )
         .await?;
+        print::run_items(&result);
     }
     Ok(())
 }

@@ -10,7 +10,6 @@
 #![allow(dead_code)]
 
 pub mod model_calls;
-pub mod narrator;
 pub mod paths;
 pub mod print;
 pub mod spy;

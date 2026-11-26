@@ -17,7 +17,7 @@ mod common;
 
 use std::sync::Arc;
 
-use common::narrator::Narrator;
+use common::print;
 use opai_agents::{Agent, InMemorySession, RunOptions, Runner, Session};
 
 #[tokio::main]
@@ -35,15 +35,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         "My favourite colour is teal. Remember that.",
         "What is my favourite colour?",
     ] {
+        print::user(input);
+
         // Reusing one session handle is what links the runs together.
-        Runner::run(
+        let result = Runner::run(
             &agent,
             input,
-            RunOptions::new()
-                .hooks(Narrator::new())
-                .session(Arc::clone(&session)),
+            RunOptions::new().session(Arc::clone(&session)),
         )
         .await?;
+
+        print::run_items(&result);
     }
     Ok(())
 }

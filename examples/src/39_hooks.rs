@@ -5,9 +5,15 @@
 //! * `AgentHooks`, set on one agent, fires only while that agent is active.
 //! * Every method has a no-op default, so implement only what you need.
 //!
-//! Observe: Note lines in order: `run agent_start`, `run llm_start` (once per model call, so more
-//!   than once when tools are used), `run agent_end` with the output, then `agent on_end`. The
-//!   `agent` lines come from `AgentHooks`, the `run` lines from `RunHooks`.
+//! The run-level events `on_run_start` and `on_run_end` are the two hooks cannot be replaced by
+//! the per-agent ones: `on_run_start` fires once, before input guardrails and before any model
+//! call, with the input as it was given; `on_run_end` fires once with the `RunResult` or the error
+//! that ended the run. Both are Rust-only (X-029).
+//!
+//! Observe: Note lines in order: `run_start` with the input, `run agent_start`, `run llm_start`
+//!   (once per model call, so more than once when tools are used), `run agent_end` with the output,
+//!   `agent on_end`, then `run_end ok` with the final output. The `agent` lines come from
+//!   `AgentHooks`, the rest from `RunHooks`.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -22,7 +28,8 @@ use common::print;
 use std::sync::Arc;
 
 use opai_agents::{
-    Agent, AgentHooks, FunctionTool, ModelSettings, RunContextWrapper, RunHooks, RunOptions, Runner,
+    Agent, AgentHooks, AgentsError, FunctionTool, InputLike, ModelSettings, RunContextWrapper,
+    RunHooks, RunOptions, RunResult, Runner,
 };
 
 // Observers only: nothing returned from a hook changes the run.
@@ -30,6 +37,15 @@ struct PrintRunHooks;
 
 #[async_trait::async_trait]
 impl RunHooks for PrintRunHooks {
+    // Once per run, before input guardrails and any model call.
+    async fn on_run_start(&self, agent: &Agent, input: &InputLike) {
+        let text = match input {
+            InputLike::Text(text) => text.clone(),
+            InputLike::Items(items) => format!("{} input items", items.len()),
+        };
+        print::note(&format!("run_start {} <- {text}", agent.name));
+    }
+
     async fn on_agent_start(&self, _context: RunContextWrapper, agent: &Agent) {
         print::note(&format!("run agent_start {}", agent.name));
     }
@@ -54,6 +70,15 @@ impl RunHooks for PrintRunHooks {
         output: &serde_json::Value,
     ) {
         print::note(&format!("run agent_end {} -> {output}", agent.name));
+    }
+
+    // Once per run, with the result or the error that ended it (a guardrail tripwire included).
+    async fn on_run_end(&self, agent: &Agent, outcome: &Result<RunResult, AgentsError>) {
+        let line = match outcome {
+            Ok(result) => format!("run_end ok {} -> {}", agent.name, result.final_output),
+            Err(error) => format!("run_end failed {} -> {error}", agent.name),
+        };
+        print::note(&line);
     }
 }
 

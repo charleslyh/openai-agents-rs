@@ -15,9 +15,9 @@
 //! This is the input side only: a tool cannot hand an image or a file back to the model (see
 //! `docs/DEVIATIONS.md` D-044); that is a separate, larger gap.
 //!
-//! Observe: The model names what is in the photo (httpbin's fixed sample JPEG). The narrated
-//!   `[user]` line only shows the question's text (the narrator finds text parts to print; it
-//!   does not render images), but the image was sent — the answer is evidence of that.
+//! Observe: The model names what is in the photo (httpbin's fixed sample JPEG). `print::user`
+//!   echoes only the text it can find in the input item, because it renders text parts and has no
+//!   way to draw an image — the answer is the evidence that the part was sent.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`. The model must accept
 //!   image input (most current chat models do); a text-only model answers about not being able to
@@ -29,8 +29,7 @@
 
 mod common;
 
-use common::narrator::Narrator;
-
+use common::print;
 use opai_agents::{Agent, ContentPart, ItemHelpers, RunOptions, Runner};
 
 /// A small, reliably reachable test image (httpbin's fixed sample JPEG).
@@ -48,6 +47,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ContentPart::image_url(TEST_PHOTO).detail("auto"),
     ]);
 
-    Runner::run(&agent, message, RunOptions::new().hooks(Narrator::new())).await?;
+    print::tag("question", "What is in this picture?");
+    let result = Runner::run(&agent, message, RunOptions::new()).await?;
+    print::run_items(&result);
     Ok(())
 }

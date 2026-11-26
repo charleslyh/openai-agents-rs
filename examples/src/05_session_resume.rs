@@ -24,7 +24,6 @@ use common::{paths, print};
 
 use std::sync::Arc;
 
-use common::narrator::Narrator;
 use opai_agents::{
     Agent, FileSession, InMemorySession, RunOptions, Runner, Session, SqliteSession,
 };
@@ -52,20 +51,21 @@ async fn open(backend: &str, clear: bool) -> Result<Arc<dyn Session>, Box<dyn st
     Ok(session)
 }
 
-/// One run against the session. The narration hooks print the exchange as it happens.
+/// One run against the session. The transcript comes from the `RunResult` the run returns.
 async fn ask(session: &Arc<dyn Session>, question: &str) -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new(common::SESSION_AGENT_NAME)
         .instructions("Answer in one short sentence, using the conversation so far.")
         .model(common::model()?)
         .model_settings(common::model_settings());
-    Runner::run(
+
+    print::user(question);
+    let result = Runner::run(
         &agent,
         question,
-        RunOptions::new()
-            .session(Arc::clone(session))
-            .hooks(Narrator::new()),
+        RunOptions::new().session(Arc::clone(session)),
     )
     .await?;
+    print::run_items(&result);
     Ok(())
 }
 

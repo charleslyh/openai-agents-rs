@@ -26,7 +26,6 @@ use common::{paths, print};
 use std::path::Path;
 use std::sync::Arc;
 
-use common::narrator::Narrator;
 use opai_agents::{Agent, RunOptions, Runner, Session, SqliteSession};
 
 /// One user of the shared database: `name` is the session id, `colour` is what it remembers.
@@ -54,20 +53,21 @@ fn session_for(path: &Path, user: &str) -> Result<Arc<dyn Session>, Box<dyn std:
     Ok(SqliteSession::open(user, path)?.shared())
 }
 
-/// One run against one session. The narration hooks print the exchange as it happens.
+/// One run against one session. The transcript comes from the `RunResult` the run returns.
 async fn ask(session: &Arc<dyn Session>, question: &str) -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new(common::SESSION_AGENT_NAME)
         .instructions("Answer in one short sentence, using the conversation so far.")
         .model(common::model()?)
         .model_settings(common::model_settings());
-    Runner::run(
+
+    print::user(question);
+    let result = Runner::run(
         &agent,
         question,
-        RunOptions::new()
-            .session(Arc::clone(session))
-            .hooks(Narrator::new()),
+        RunOptions::new().session(Arc::clone(session)),
     )
     .await?;
+    print::run_items(&result);
     Ok(())
 }
 

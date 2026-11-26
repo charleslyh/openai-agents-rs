@@ -18,7 +18,6 @@ mod common;
 
 use common::print;
 
-use common::narrator::Narrator;
 use opai_agents::{handoff, Agent, RunOptions, Runner};
 
 #[tokio::main]
@@ -42,7 +41,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .handoffs(vec![handoff(billing)]);
 
     let input = common::example_input("What do I owe on my last invoice?");
-    let result = Runner::run(&triage, input, RunOptions::new().hooks(Narrator::new())).await?;
+    print::user(&input);
+
+    let result = Runner::run(&triage, input, RunOptions::new()).await?;
+
+    // `new_items` spans both agents: the `transfer_to_billing` call under Triage, then the answer
+    // under Billing.
+    print::run_items(&result);
 
     // Confirms the handoff happened.
     print::note(&format!("last agent: {}", result.last_agent_name));
