@@ -23,10 +23,10 @@ impl ModelProvider for ScriptedProvider {
     }
 }
 
-/// `Agent.model_name` resolves through `RunConfig.model_provider`.
+/// A name in `Agent.model` resolves through `RunConfig.model_provider`.
 #[tokio::test]
 async fn agent_model_name_resolves_via_provider() {
-    let agent = Agent::new("named").model_name("scripted-model");
+    let agent = Agent::new("named").model("scripted-model");
     let mut opts = RunOptions::default();
     opts.run_config.model.provider = Some(Arc::new(ScriptedProvider));
 
@@ -70,7 +70,8 @@ async fn unresolved_model_reports_actionable_error() {
         .await
         .expect_err("must fail");
     assert!(matches!(err, AgentsError::User(_)), "{err}");
-    assert!(err.to_string().contains("model_name"), "{err}");
+    // The message has to say how to fix it; the field it names is `Agent.model`.
+    assert!(err.to_string().contains("Agent::model"), "{err}");
 }
 
 /// MultiProvider routes `prefix/model` and defaults unprefixed names to `openai`.
@@ -168,7 +169,7 @@ async fn model_name_effort_suffix_is_stripped_and_applied() {
     use opai_agents::ReasoningEffort;
 
     let provider = recording_provider();
-    let agent = Agent::new("thinker").model_name("o4-mini:high");
+    let agent = Agent::new("thinker").model("o4-mini:high");
     let mut opts = RunOptions::default();
     opts.run_config.model.provider = Some(provider.clone());
 
@@ -187,7 +188,7 @@ async fn explicit_effort_wins_and_other_tags_are_untouched() {
     use opai_agents::ReasoningEffort;
 
     let provider = recording_provider();
-    let agent = Agent::new("thinker").model_name("o4-mini:high");
+    let agent = Agent::new("thinker").model("o4-mini:high");
     let mut opts = RunOptions::default().reasoning(ReasoningEffort::Low);
     opts.run_config.model.provider = Some(provider.clone());
     Runner::run(&agent, "go", opts).await.expect("run");
@@ -198,7 +199,7 @@ async fn explicit_effort_wins_and_other_tags_are_untouched() {
     );
 
     let provider = recording_provider();
-    let agent = Agent::new("local").model_name("llama3:8b");
+    let agent = Agent::new("local").model("llama3:8b");
     let mut opts = RunOptions::default();
     opts.run_config.model.provider = Some(provider.clone());
     Runner::run(&agent, "go", opts).await.expect("run");
@@ -235,7 +236,7 @@ async fn an_async_provider_is_awaited_by_the_runner() {
     let provider = Arc::new(SlowProvider {
         calls: Default::default(),
     });
-    let agent = Agent::new("a").model_name("deployment-x");
+    let agent = Agent::new("a").model("deployment-x");
     let mut opts = RunOptions::default();
     opts.run_config.model.provider = Some(provider.clone());
     let result = Runner::run(&agent, "go", opts).await.expect("run");

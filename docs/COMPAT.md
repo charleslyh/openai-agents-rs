@@ -45,7 +45,7 @@ Legend: **X** = out of scope (OpenAI-hosted) · **S** = supported · **P** = par
 | Capability | Status | Notes |
 |------------|--------|-------|
 | `Agent` (name, instructions, tools, model, model_settings, tool_use_behavior, reset_tool_choice) | S | `instructions` may be static or a dynamic closure of `(context, agent)` |
-| `Agent.model_name` + provider resolution | S | Resolved via `RunConfig.model_provider` (D-013) |
+| `Agent.model` as a name + provider resolution (`str \| Model`) | S | One field of `Option<ModelRef>` covers both cases, like Python's union; names resolve via `RunConfig.model_provider` (D-013, X-032) |
 | `Agent.output_type` / `AgentOutputSchema` | S | `schemars` + `ensure_strict_json_schema`; non-object types wrapped under `response` |
 | `Agent.clone` | N | Use `Clone` on the struct (Rust idiom) |
 | `Runner::run` / `run_blocking` / `run_state` | S | D-001 naming for the sync entry |

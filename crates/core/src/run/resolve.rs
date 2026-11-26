@@ -147,9 +147,9 @@ impl ResolvedModel {
 
 /// Resolve the model for a turn.
 ///
-/// Order matches Python: `RunConfig.model` (instance or name) → `Agent.model` →
-/// `Agent.model_name`, with names resolved through the configured provider. A name ending in a
-/// known `:<effort>` is resolved without the suffix (Rust-only, X-006).
+/// Order matches Python: `RunConfig.model` (instance or name) → `Agent.model` (instance or name),
+/// with names resolved through the configured provider. A name ending in a known `:<effort>` is
+/// resolved without the suffix (Rust-only, X-006).
 pub(crate) async fn resolve_model(
     agent: &Agent,
     run_config: &RunConfig,
@@ -159,23 +159,114 @@ pub(crate) async fn resolve_model(
         None => default_provider(),
     };
 
-    if let Some(ModelRef::Instance(m)) = &run_config.model.model_ref {
-        return Ok(ResolvedModel::instance(m));
+    match run_config.model.model_ref.as_ref().or(agent.model.as_ref()) {
+        Some(ModelRef::Instance(m)) => Ok(ResolvedModel::instance(m)),
+        Some(ModelRef::Name(name)) => ResolvedModel::named(&*provider, name).await,
+        None => Err(UserError::new(
+            "No model configured. Bind a Model (e.g. ScriptedModel) via `Agent::model`, set \
+             `Agent::model` / `RunConfig.model` to a name resolvable by a ModelProvider, or \
+             install a default with `set_default_model_provider_factory` (the `opai-agents` crate does so \
+             for OpenAI when its `openai` feature is on and OPENAI_API_KEY is set).",
+        )
+        .into()),
     }
-    if let Some(ModelRef::Name(name)) = &run_config.model.model_ref {
-        return ResolvedModel::named(&*provider, name).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use async_trait::async_trait;
+
+    use super::*;
+    use crate::error::ModelError;
+    use crate::items::ModelResponse;
+    use crate::model::{Model, ModelRef};
+
+    /// A model that never answers; only its identity matters here.
+    struct Never;
+
+    #[async_trait]
+    impl Model for Never {
+        async fn get_response(
+            &self,
+            _: crate::model::ModelRequest<'_>,
+        ) -> Result<ModelResponse, ModelError> {
+            Err(ModelError::Behavior("not called".into()))
+        }
     }
-    if let Some(m) = &agent.model {
-        return Ok(ResolvedModel::instance(m));
+
+    /// Answers with a fixed model for any name.
+    struct Fixed(Arc<dyn Model>);
+
+    #[async_trait]
+    impl ModelProvider for Fixed {
+        async fn get_model(&self, _: Option<&str>) -> Result<Arc<dyn Model>, UserError> {
+            Ok(Arc::clone(&self.0))
+        }
     }
-    if let Some(name) = &agent.model_name {
-        return ResolvedModel::named(&*provider, name).await;
+
+    fn config_with(provider: Arc<dyn ModelProvider>) -> RunConfig {
+        let mut config = RunConfig::default();
+        config.model.provider = Some(provider);
+        config
     }
-    Err(UserError::new(
-        "No model configured. Bind a Model (e.g. ScriptedModel) via `Agent::model`, set \
-         `Agent::model_name` / `RunConfig.model` to a name resolvable by a ModelProvider, or \
-         install a default with `set_default_model_provider_factory` (the `opai-agents` crate does so \
-         for OpenAI when its `openai` feature is on and OPENAI_API_KEY is set).",
-    )
-    .into())
+
+    #[tokio::test]
+    async fn an_instance_on_the_agent_is_used_as_is() {
+        let instance: Arc<dyn Model> = Arc::new(Never);
+        let agent = Agent::new("a").model(Arc::clone(&instance));
+        let resolved = resolve_model(&agent, &RunConfig::default()).await.unwrap();
+        assert!(Arc::ptr_eq(&resolved.model, &instance));
+        assert!(resolved.name_effort.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_name_on_the_agent_goes_through_the_provider() {
+        let served: Arc<dyn Model> = Arc::new(Never);
+        let provider: Arc<dyn ModelProvider> = Arc::new(Fixed(Arc::clone(&served)));
+        let agent = Agent::new("a").model("some-model");
+        let resolved = resolve_model(&agent, &config_with(provider)).await.unwrap();
+        assert!(Arc::ptr_eq(&resolved.model, &served));
+    }
+
+    #[tokio::test]
+    async fn an_effort_suffix_on_an_agent_name_is_kept_out_of_the_name() {
+        let served: Arc<dyn Model> = Arc::new(Never);
+        let provider: Arc<dyn ModelProvider> = Arc::new(Fixed(Arc::clone(&served)));
+        let agent = Agent::new("a").model("o4-mini:high");
+        let resolved = resolve_model(&agent, &config_with(provider)).await.unwrap();
+        assert_eq!(resolved.name_effort, Some(ReasoningEffort::High));
+    }
+
+    #[tokio::test]
+    async fn the_run_config_wins_over_the_agent() {
+        let run_instance: Arc<dyn Model> = Arc::new(Never);
+        let mut config = RunConfig::default();
+        config.model.model_ref = Some(ModelRef::Instance(Arc::clone(&run_instance)));
+        let agent = Agent::new("a").model(Arc::new(Never));
+        let resolved = resolve_model(&agent, &config).await.unwrap();
+        assert!(Arc::ptr_eq(&resolved.model, &run_instance));
+    }
+
+    #[tokio::test]
+    async fn no_model_anywhere_is_an_actionable_error() {
+        let err = resolve_model(&Agent::new("a"), &RunConfig::default())
+            .await
+            .err()
+            .expect("must fail");
+        assert!(err.to_string().contains("Agent::model"), "{err}");
+    }
+
+    #[test]
+    fn one_field_holds_either_case() {
+        // The point of the merge: a name and an instance cannot both be set.
+        let by_name = Agent::new("a").model("n");
+        assert!(matches!(by_name.model, Some(ModelRef::Name(ref n)) if n == "n"));
+
+        let by_instance = Agent::new("a").model(Arc::new(Never));
+        assert!(matches!(by_instance.model, Some(ModelRef::Instance(_))));
+
+        assert!(Agent::new("a").model.is_none());
+    }
 }

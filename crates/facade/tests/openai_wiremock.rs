@@ -972,7 +972,7 @@ async fn responses_advertises_json_schema() {
     );
 }
 
-/// `OpenAIProvider` turns `Agent.model_name` into the API selected by
+/// `OpenAIProvider` turns an `Agent.model` name into the API selected by
 /// `set_default_openai_api` (Responses by default, Python-aligned).
 #[tokio::test]
 async fn openai_provider_resolves_model_name() {
@@ -998,7 +998,7 @@ async fn openai_provider_resolves_model_name() {
     opai_agents::set_default_openai_api(opai_agents::DefaultOpenAiApi::Responses);
     let provider = OpenAIProvider::new("sk-test", Some(&format!("{}/v1", server.uri())), None);
 
-    let agent = Agent::new("named").model_name("gpt-test");
+    let agent = Agent::new("named").model("gpt-test");
     let mut opts = RunOptions::default();
     opts.run_config.model.provider = Some(Arc::new(provider));
     let result = Runner::run(&agent, "go", opts).await.expect("run");

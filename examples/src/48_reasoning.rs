@@ -5,7 +5,7 @@
 //! - **Asking**: `RunOptions::reasoning(..)` sets a typed `Reasoning`. The adapter maps it per API:
 //!   the Responses API gets the `reasoning` object (`effort`, `summary`), Chat Completions gets
 //!   `reasoning_effort` (its only reasoning field). A model *name* resolved through a provider
-//!   can carry the effort too: `Agent::new(..).model_name("o4-mini:high")`.
+//!   can carry the effort too: `Agent::new(..).model("o4-mini:high")`.
 //! - **Reading**: thinking arrives as `response.reasoning_summary_text.delta` /
 //!   `response.reasoning_text.delta` wire events, before the answer's
 //!   `response.output_text.delta`. `wire_events::parse` turns them into typed `WireEvent`s. Servers

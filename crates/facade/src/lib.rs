@@ -144,7 +144,7 @@ pub fn zero_config_options() -> Result<RunOptions, AgentsError> {
 /// async fn main() -> Result<(), AgentsError> {
 ///     let agent = Agent::new("Assistant")
 ///         .instructions("You only respond in haikus.")
-///         .model_name(std::env::var("OPENAI_MODEL").unwrap_or_else(|_| "gpt-4.1-mini".into()));
+///         .model(std::env::var("OPENAI_MODEL").unwrap_or_else(|_| "gpt-4.1-mini".into()));
 ///     let result = Runner::run(&agent, "Tell me about recursion.", RunOptions::new()).await?;
 ///     println!("{}", result.final_output);
 ///     Ok(())

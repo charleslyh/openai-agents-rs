@@ -16,7 +16,7 @@ use crate::guardrail::{InputGuardrail, OutputGuardrail};
 use crate::handoffs::Handoff;
 use crate::lifecycle::AgentHooks;
 use crate::mcp::{McpConfig, McpServer};
-use crate::model::Model;
+use crate::model::ModelRef;
 use crate::model_settings::{get_default_model_settings, ModelSettings};
 use crate::run_context::RunContextWrapper;
 use crate::tool::FunctionTool;
@@ -147,10 +147,12 @@ pub struct Agent {
     pub tools: Vec<FunctionTool>,
     /// Handoffs to other agents.
     pub handoffs: Vec<Handoff>,
-    /// Bound model instance (preferred for tests / custom providers).
-    pub model: Option<Arc<dyn Model>>,
-    /// Model name resolved via a provider.
-    pub model_name: Option<String>,
+    /// Which model to use (Python: `Agent.model`, `str | Model | None`).
+    ///
+    /// One field for both cases: a ready instance, or a name a
+    /// [`ModelProvider`](crate::model::ModelProvider) resolves. Python expresses the same union
+    /// with a single field too; Rust spells it as [`ModelRef`].
+    pub model: Option<ModelRef>,
     /// Model settings.
     pub model_settings: ModelSettings,
     /// Tool use behavior.
@@ -184,11 +186,10 @@ impl std::fmt::Debug for Agent {
             .field("handoff_description", &self.handoff_description)
             .field("tools", &self.tools)
             .field("handoffs", &self.handoffs)
-            .field("model_name", &self.model_name)
+            .field("model", &self.model)
             .field("model_settings", &self.model_settings)
             .field("tool_use_behavior", &self.tool_use_behavior)
             .field("reset_tool_choice", &self.reset_tool_choice)
-            .field("model_bound", &self.model.is_some())
             .field("mcp_servers", &self.mcp_servers)
             .field("capabilities", &self.capabilities)
             .finish()
@@ -205,7 +206,6 @@ impl Agent {
             tools: Vec::new(),
             handoffs: Vec::new(),
             model: None,
-            model_name: None,
             model_settings: get_default_model_settings(),
             tool_use_behavior: ToolUseBehavior::default(),
             reset_tool_choice: true,
@@ -313,15 +313,18 @@ impl Agent {
         self
     }
 
-    /// Bind a model instance.
-    pub fn model(mut self, model: Arc<dyn Model>) -> Self {
-        self.model = Some(model);
-        self
-    }
-
-    /// Set a model name (resolved by OpenAI provider when no instance is bound).
-    pub fn model_name(mut self, name: impl Into<String>) -> Self {
-        self.model_name = Some(name.into());
+    /// Set the model: a ready instance (`Arc<dyn Model>`) or a name a provider resolves
+    /// (`&str` / `String`).
+    ///
+    /// ```no_run
+    /// # use opai_agents_core::Agent;
+    /// # fn build(instance: std::sync::Arc<dyn opai_agents_core::Model>) {
+    /// Agent::new("a").model(instance);      // an instance
+    /// Agent::new("a").model("gpt-4.1-mini"); // a name, via the run's provider
+    /// # }
+    /// ```
+    pub fn model(mut self, model: impl Into<ModelRef>) -> Self {
+        self.model = Some(model.into());
         self
     }
 

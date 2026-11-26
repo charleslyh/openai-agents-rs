@@ -3,6 +3,7 @@
 
 use super::input_guardrails::{reject_parallel_transform, tripwire};
 use super::*;
+use crate::model::ModelRef;
 
 impl TurnLoop<'_> {
     /// Ask the model for this turn's response and record it.
@@ -12,12 +13,10 @@ impl TurnLoop<'_> {
         model: &dyn Model,
         turn_guard: &mut Option<SpanGuard>,
     ) -> Result<ModelResponse, AgentsError> {
-        let _gen_span = generation_span(
-            self.current_agent
-                .model_name
-                .as_deref()
-                .unwrap_or("scripted"),
-        );
+        let _gen_span = generation_span(match &self.current_agent.model {
+            Some(ModelRef::Name(name)) => name.as_str(),
+            _ => "scripted",
+        });
         let (instructions, input_items) = self.model_input().await?;
         self.notify_llm_start(instructions.as_deref(), &input_items, setup)
             .await;

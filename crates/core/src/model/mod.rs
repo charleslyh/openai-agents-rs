@@ -41,6 +41,17 @@ impl From<Arc<dyn Model>> for ModelRef {
     }
 }
 
+/// A concrete model behind an `Arc`, so `Agent::model(Arc::new(MyModel))` works without an
+/// explicit `as Arc<dyn Model>` cast.
+///
+/// Needed because `Agent::model` takes `impl Into<ModelRef>`: an unsized coercion into
+/// `Arc<dyn Model>` only happens at a concrete parameter type, not at a generic one.
+impl<T: Model + 'static> From<Arc<T>> for ModelRef {
+    fn from(value: Arc<T>) -> Self {
+        Self::Instance(value)
+    }
+}
+
 impl From<&str> for ModelRef {
     fn from(value: &str) -> Self {
         Self::Name(value.to_string())

@@ -83,7 +83,7 @@ impl ModelProvider for MultiProvider {
     async fn get_model(&self, model_name: Option<&str>) -> Result<Arc<dyn Model>, UserError> {
         let Some(name) = model_name else {
             return Err(UserError::new(
-                "MultiProvider requires a model name; set `Agent.model_name` or `RunConfig.model`",
+                "MultiProvider requires a model name; set `Agent.model` or `RunConfig.model`",
             ));
         };
         let (prefix, rest) = self.split(name);

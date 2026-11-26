@@ -163,7 +163,7 @@ impl ModelProvider for OpenAIProvider {
             .or(self.default_model.as_deref())
             .ok_or_else(|| {
                 UserError::new(
-                    "No model name provided; set `Agent.model_name`, `RunConfig.model` or \
+                    "No model name provided; set `Agent.model`, `RunConfig.model` or \
                      `OPENAI_MODEL`",
                 )
             })?
