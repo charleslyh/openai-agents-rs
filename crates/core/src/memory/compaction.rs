@@ -105,9 +105,10 @@ pub trait Summarizer: Send + Sync {
 /// the summarizer in a type of its own.
 #[async_trait]
 pub trait SummarizerHooks: Send + Sync {
-    /// Called before the summarization model call, with the number of items being folded and the
-    /// notes of the earlier compaction, when there is one.
-    async fn on_summarize_start(&self, _items: usize, _previous_summary: Option<&str>) {}
+    /// Called before the summarization model call, with the items being folded (in the same
+    /// Responses-format JSON the model request carries them in) and the notes of the earlier
+    /// compaction, when there is one.
+    async fn on_summarize_start(&self, _items: &[Value], _previous_summary: Option<&str>) {}
 
     /// Called once the call finished: the notes it wrote, or the error that ended it. A summarizer
     /// that returns empty text surfaces here as an error, as it does to the caller.
@@ -270,9 +271,7 @@ impl Summarizer for ModelSummarizer {
         items: &[Value],
     ) -> Result<String, AgentsError> {
         if let Some(hooks) = &self.hooks {
-            hooks
-                .on_summarize_start(items.len(), previous_summary)
-                .await;
+            hooks.on_summarize_start(items, previous_summary).await;
         }
         let outcome = self.summarize_notes(previous_summary, items).await;
         if let Some(hooks) = &self.hooks {
@@ -737,9 +736,10 @@ mod summarizer_hook_tests {
 
     #[async_trait]
     impl SummarizerHooks for Log {
-        async fn on_summarize_start(&self, items: usize, previous: Option<&str>) {
+        async fn on_summarize_start(&self, items: &[Value], previous: Option<&str>) {
             self.0.lock().unwrap().push(format!(
-                "start {items} {}",
+                "start {} {}",
+                items.len(),
                 if previous.is_some() {
                     "with notes"
                 } else {
@@ -780,5 +780,28 @@ mod summarizer_hook_tests {
         let events = log.0.lock().unwrap().clone();
         assert_eq!(events[0], "start 0 with notes");
         assert!(events[1].starts_with("end failed"), "{events:?}");
+    }
+
+    #[derive(Default)]
+    struct Capture(Mutex<Vec<Value>>);
+
+    #[async_trait]
+    impl SummarizerHooks for Capture {
+        async fn on_summarize_start(&self, items: &[Value], _previous: Option<&str>) {
+            *self.0.lock().unwrap() = items.to_vec();
+        }
+    }
+
+    #[tokio::test]
+    async fn on_summarize_start_receives_the_actual_items_not_just_a_count() {
+        let capture = Arc::new(Capture::default());
+        let summarizer =
+            ModelSummarizer::new(Arc::new(NotesModel { fail: false })).hooks(capture.clone());
+        let items = [
+            json!({"role": "user", "content": "My name is Mina."}),
+            json!({"role": "assistant", "content": "Got it."}),
+        ];
+        summarizer.summarize(None, &items).await.unwrap();
+        assert_eq!(capture.0.lock().unwrap().clone(), items.to_vec());
     }
 }
