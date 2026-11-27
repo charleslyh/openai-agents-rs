@@ -424,6 +424,12 @@ impl<W: Write> Printer<W> {
         write_usage(self, text)
     }
 
+    /// Print a request body about to be sent to the model as `[n][request]` followed by its
+    /// pretty-printed JSON, in the same marker layout as a queued tool call.
+    pub fn request_body(&mut self, body: &Value) -> io::Result<()> {
+        write_request_body(self, body)
+    }
+
     /// Print one colored `[label]` and its text on the same line, e.g. `[stored] 4 stored items`.
     ///
     /// The same shared writer as `[user]`, `[agent(name)]` and `[note]`, so a status label stands
@@ -786,6 +792,21 @@ pub(crate) fn write_usage<W: Write>(printer: &mut Printer<W>, text: &str) -> io:
     let color = printer.palette.note;
     let label = format!("[{}][usage] {text}", printer.turn);
     printer.marker(&label, color)
+}
+
+/// `[n][request]` followed by the pretty-printed JSON body, in the tool-marker layout.
+pub(crate) fn write_request_body<W: Write>(
+    printer: &mut Printer<W>,
+    body: &Value,
+) -> io::Result<()> {
+    printer.flush_tools()?;
+    let label = format!("[{}][request]", printer.turn);
+    printer.marker(&label, printer.palette.note)?;
+    let text = serde_json::to_string_pretty(body).unwrap_or_else(|_| body.to_string());
+    for line in text.lines() {
+        printer.write_line(line, BODY_INDENT)?;
+    }
+    printer.out.flush()
 }
 
 /// One `[label] text` line.
