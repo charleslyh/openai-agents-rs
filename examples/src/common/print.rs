@@ -1086,8 +1086,17 @@ fn write_items<W: Write>(printer: &mut Printer<W>, items: &[RunItem]) -> io::Res
                     printer.text(&text)?;
                 }
             }
-            RunItem::HandoffOutput(handoff) if !handoff.target_agent_name.is_empty() => {
-                printer.agent(&handoff.target_agent_name)?;
+            RunItem::HandoffCall(call) => {
+                let (name, arguments, call_id) = tool_call_parts(&call.raw_item);
+                printer.tool_request(&name, Some(&call_id), &arguments)?;
+                saw_tool = true;
+            }
+            RunItem::HandoffOutput(handoff) => {
+                let (_, call_id) = tool_output_parts(&handoff.raw_item);
+                printer.tool_respond("handoff", Some(&call_id), &handoff.raw_item["output"])?;
+                if !handoff.target_agent_name.is_empty() {
+                    printer.agent(&handoff.target_agent_name)?;
+                }
             }
             _ => {}
         }
@@ -1140,7 +1149,10 @@ fn tool_output_parts(value: &Value) -> (String, String) {
 
 #[cfg(test)]
 mod tests {
-    use opai_agents::{MessageOutputItem, ReasoningItem, ToolCallItem, ToolCallOutputItem};
+    use opai_agents::{
+        HandoffCallItem, HandoffOutputItem, MessageOutputItem, ReasoningItem, ToolCallItem,
+        ToolCallOutputItem,
+    };
     use serde_json::json;
 
     use super::*;
@@ -1339,6 +1351,57 @@ mod tests {
         assert!(output.contains("[1][reasoning]\n        plan\n"));
         assert!(output.contains("[2][reasoning]\n        relay\n"));
         assert!(output.contains("[2][text]\n        answer\n"));
+    }
+
+    /// A handoff is a tool call too: the transfer request and its result must be visible under
+    /// the source agent, before the header switches, so a reader can see why the conversation
+    /// moved to a different agent instead of the switch appearing to happen for no reason.
+    #[test]
+    fn a_handoff_shows_its_tool_call_before_switching_agents() {
+        let items = vec![
+            RunItem::HandoffCall(HandoffCallItem {
+                agent_name: "Triage".into(),
+                raw_item: json!({
+                    "type": "function_call",
+                    "name": "transfer_to_billing",
+                    "call_id": "c1",
+                    "arguments": "{}"
+                }),
+            }),
+            RunItem::HandoffOutput(HandoffOutputItem {
+                agent_name: "Triage".into(),
+                raw_item: json!({
+                    "type": "function_call_output",
+                    "call_id": "c1",
+                    "output": "{\"assistant\": \"Billing\"}"
+                }),
+                source_agent_name: "Triage".into(),
+                target_agent_name: "Billing".into(),
+            }),
+            RunItem::Message(MessageOutputItem {
+                agent_name: "Billing".into(),
+                raw_item: ItemHelpers::text_message("You owe 10."),
+            }),
+        ];
+        let output = printed("Triage", |p| {
+            p.user("What do I owe?").unwrap();
+            write_items(p, &items).unwrap();
+        });
+        let triage = output.find("[agent(Triage)]").expect("triage header");
+        let request = output
+            .find("[1][tool][transfer_to_billing][c1] request")
+            .expect("request");
+        let respond = output
+            .find("[1][tool][transfer_to_billing][c1] respond")
+            .expect("respond");
+        let billing_assistant = output.find("\"assistant\": \"Billing\"").expect("respond body");
+        let billing = output.find("[agent(Billing)]").expect("billing header");
+        let answer = output.find("You owe 10.").expect("answer");
+        assert!(
+            triage < request && request < respond && respond < billing && billing < answer,
+            "{output}"
+        );
+        assert!(billing_assistant > respond && billing_assistant < billing, "{output}");
     }
 
     #[test]

@@ -15,8 +15,7 @@
 //!   returns no reasoning prints none, which is a model property, not an error.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL` (a reasoning model). Optional: `OPENAI_BASE_URL`,
-//! `OPENAI_API`, `REASONING_EFFORT` (`low` | `medium` | `high`, default `high`),
-//! `EXAMPLE_INPUT`.
+//! `OPENAI_API`, `REASONING_EFFORT` (`low` | `medium` | `high`, default `high`).
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example reasoning
@@ -45,14 +44,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             .with_summary(ReasoningSummary::Auto),
     );
 
-    let input = common::example_input(
-        "A bat and a ball cost $1.10 in total. The bat costs $1.00 more than the ball. \
-         How much does the ball cost?",
-    );
+    let input = "A bat and a ball cost $1.10 in total. The bat costs $1.00 more than the ball. \
+                 How much does the ball cost?";
 
     // Streaming is where the thinking shows up: reasoning text arrives as its own events,
     // before the answer, and the printer shows it apart from the answer text.
-    print::user(&input);
+    print::user(input);
     let mut streamed = Runner::run_streamed(agent, input, options);
     let mut printer = common::stream::Printer::text_only();
     while let Some(event) = streamed.next_event().await {

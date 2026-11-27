@@ -40,8 +40,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // The model sees this as a `transfer_to_billing` tool; calling it is the handoff.
         .handoffs(vec![handoff(billing)]);
 
-    let input = common::example_input("What do I owe on my last invoice?");
-    print::user(&input);
+    let input = "What do I owe on my last invoice?";
+    print::user(input);
 
     let result = Runner::run(&triage, input, RunOptions::new()).await?;
 
@@ -49,7 +49,5 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // under Billing.
     print::run_items(&result);
 
-    // Confirms the handoff happened.
-    print::note(&format!("last agent: {}", result.last_agent_name));
     Ok(())
 }

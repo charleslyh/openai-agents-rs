@@ -241,8 +241,6 @@ cargo run -p opai-agents-examples --example tool_cap_function
 
 OPENAI_API=responses cargo run -p opai-agents-examples --example tool_cap_function
 
-EXAMPLE_INPUT="Translate 'Hello' to French and Spanish." \
-  cargo run -p opai-agents-examples --example agents_as_tools
 HITL_AUTO=approve cargo run -p opai-agents-examples --example hitl
 
 cargo run -p opai-agents-examples --example structured_output

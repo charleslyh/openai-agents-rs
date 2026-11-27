@@ -11,11 +11,10 @@
 //!   tasks appear while the lead waits, and the lead's final answer weighs both positions. The
 //!   budget limits how many teammates it can create.
 //!
-//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`, `EXAMPLE_INPUT`.
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash
-//! EXAMPLE_INPUT="Compare Rust and Go for writing network services: one teammate argues for each, then you decide." \
-//!   cargo run -p opai-agents-examples --example teams
+//! cargo run -p opai-agents-examples --example teams
 //! ```
 
 mod common;
@@ -68,8 +67,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // The lead is an ordinary agent; these tools are all that make it a team lead.
         .tools(team.tools());
 
-    let input = common::example_input("Should we write our next network service in Rust or Go?");
-    print::user(&input);
+    let input = "Should we write our next network service in Rust or Go?";
+    print::user(input);
     // Without this the team tools above have no shared state to act on.
     let result = Runner::run(&lead, input, team.lead_options()).await?;
     print::run_items(&result);

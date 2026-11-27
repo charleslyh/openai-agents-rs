@@ -12,11 +12,10 @@
 //!   the outer tool call is still pending. Output only after the tool returns would mean
 //!   `on_stream` is not in effect.
 //!
-//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`, `EXAMPLE_INPUT`.
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
 //! ```bash
-//! EXAMPLE_INPUT="Translate 'Good morning' to French and Spanish." \
-//!   cargo run -p opai-agents-examples --example agents_as_tools_stream
+//! cargo run -p opai-agents-examples --example agents_as_tools_stream
 //! ```
 
 mod common;
@@ -84,8 +83,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             translator("Spanish", &model, &printer),
         ]);
 
-    let input = common::example_input("Translate 'Hello, world!' to French and Spanish.");
-    print::user(&input);
+    let input = "Translate 'Hello, world!' to French and Spanish.";
+    print::user(input);
     let result = Runner::run(&orchestrator, input, RunOptions::default()).await?;
 
     print::run_items(&result);
