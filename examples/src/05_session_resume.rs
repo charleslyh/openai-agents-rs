@@ -54,7 +54,6 @@ async fn open(backend: &str, clear: bool) -> Result<Arc<dyn Session>, Box<dyn st
 /// One run against the session. The transcript comes from the `RunResult` the run returns.
 async fn ask(session: &Arc<dyn Session>, question: &str) -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new(common::SESSION_AGENT_NAME)
-        .instructions("Answer in one short sentence, using the conversation so far.")
         .model(common::model()?)
         .model_settings(common::model_settings());
 
