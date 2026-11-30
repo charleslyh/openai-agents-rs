@@ -1,13 +1,19 @@
-//! Agents as tools: the nested run shares the outer run's context
+//! Agents as tools: how a sub-agent gets its dependencies
 //!
-//! Shows how a sub-agent gets its dependencies:
-//! * By default the nested run inherits the outer run's context (`RunOptions::context` / `with`),
-//!   so the sub-agent's tools use the same dependencies (a hub client, a tenant) with no plumbing.
-//! * `AsToolConfig::inherit_context(false)` isolates a sub-agent that must not hold the dependency.
-//! * `AsToolConfig::context(..)` gives it a different one instead.
+//! By default a nested run (`Agent::as_tool`) inherits the outer run's context
+//! (`RunOptions::context`), so a sub-agent's tools see the same dependencies with no plumbing.
+//! Two `AsToolConfig` settings override that:
 //!
-//! Observe: The desk agent's tool finds the `DeskHub` and answers; the isolated director's tool
-//!   does not find it and reports that. The difference between the two is the point.
+//! * Default: inherits the outer run's context.
+//! * `inherit_context(false)`: isolated, sees no context at all.
+//! * `context(other_value)`: sees exactly that value instead, regardless of the outer run's.
+//!
+//! One tool (`hub_status`) is reused by three sub-agents that differ only in this one setting, so
+//! the only thing that changes between them is which `Hub` (if any) their tool call reports.
+//!
+//! Observe: `trusted` reports the outer run's hub id, `sandboxed` reports none, `explicit` reports
+//! the different id it was given. The lead agent never sees any `Hub` itself; only the sub-agents'
+//! tools do.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -21,97 +27,66 @@ use common::print;
 
 use std::sync::Arc;
 
-use opai_agents::{Agent, AsToolConfig, FunctionTool, RunOptions, Runner};
+use opai_agents::{Agent, AsToolConfig, FunctionTool, Model, RunOptions, Runner};
 
-/// A dependency of the desk: a client for some hub service. It holds a credential, so the
-/// example never prints it.
-struct DeskHub {
-    base_url: String,
-    #[allow(dead_code)]
-    token: String,
+/// The dependency being shared, isolated or overridden. `id` is all the example needs to tell
+/// which `Hub` (if any) a sub-agent's tool call saw.
+struct Hub {
+    id: &'static str,
 }
 
-impl DeskHub {
-    /// Stand-in for an authenticated HTTP call.
-    fn scene_list(&self) -> Vec<&'static str> {
-        let _ = &self.base_url;
-        vec!["intro", "chase", "finale"]
-    }
+/// Reports which `Hub` this agent's run can see, if any. Every sub-agent below mounts the same
+/// tool; only how each is wired to the context differs.
+fn hub_status_tool() -> FunctionTool {
+    FunctionTool::typed(
+        "hub_status",
+        "Report which hub, if any, is visible to this agent.",
+        |ctx, ()| async move {
+            Ok(serde_json::json!(match ctx.context::<Hub>() {
+                Some(hub) => format!("hub: {}", hub.id),
+                None => "no hub".to_string(),
+            }))
+        },
+    )
+}
+
+fn sub_agent(name: &str, model: &Arc<dyn Model>) -> Agent {
+    Agent::new(name)
+        .instructions("Call hub_status once and report exactly what it says.")
+        .model(Arc::clone(model))
+        .model_settings(common::model_settings())
+        .tools(vec![hub_status_tool()])
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let model = common::model()?;
 
-    // The tool reads `DeskHub` from the context; the agent does not say where it comes from.
-    let list_scenes = FunctionTool::typed(
-        "list_scenes",
-        "List the scenes of the current project from the hub.",
-        |ctx, ()| async move {
-            let hub = ctx.require::<DeskHub>()?;
-            Ok(serde_json::json!(hub.scene_list()))
-        },
-    );
-    let director = Agent::new("director")
-        .instructions("You are the 3D director. Use list_scenes to answer questions about scenes.")
-        .model(Arc::clone(&model))
-        .model_settings(common::model_settings())
-        .tools(vec![list_scenes]);
+    let trusted = sub_agent("trusted", &model);
+    let sandboxed = sub_agent("sandboxed", &model);
+    let explicit = sub_agent("explicit", &model);
 
-    // A sub-agent that must not reach the hub: its tool asks for it and finds nothing.
-    let probe = FunctionTool::typed(
-        "hub_status",
-        "Report whether the hub is available to you.",
-        |ctx, ()| async move {
-            let available = ctx.context::<DeskHub>().is_some();
-            Ok(serde_json::json!(if available {
-                "hub available"
-            } else {
-                "no hub: this agent runs without the desk's context"
-            }))
-        },
-    );
-    let researcher = Agent::new("researcher")
-        .instructions("You research on your own. Call hub_status once and report what it says.")
-        .model(Arc::clone(&model))
-        .model_settings(common::model_settings())
-        .tools(vec![probe]);
-
-    let desk = Agent::new("desk")
+    let lead = Agent::new("lead")
         .instructions(
-            "You are the desk. Delegate scene questions to director_delegate, and ask \
-             sandboxed_researcher to report on its hub access. Then summarize both answers.",
+            "Call trusted, sandboxed and explicit, each once, then report all three results.",
         )
         .model(model)
         .model_settings(common::model_settings())
         .tools(vec![
-            // Default: inherits the desk's context. The director's tool finds the `DeskHub`.
-            director.as_tool(AsToolConfig {
-                name: Some("director_delegate".into()),
-                description: Some("Ask the 3D director about the project's scenes".into()),
-                ..Default::default()
-            }),
-            // Isolated: this agent must not hold the hub's credential. Use `.context(other_value)`
-            // to hand it a different dependency instead.
-            researcher.as_tool(
-                AsToolConfig {
-                    name: Some("sandboxed_researcher".into()),
-                    description: Some("Research without access to the desk's services".into()),
-                    ..Default::default()
-                }
-                .inherit_context(false),
-            ),
+            // Default: inherits the lead's context, so its tool sees the outer run's Hub.
+            trusted.as_tool(AsToolConfig::default()),
+            // Isolated: no context at all, so its tool sees no Hub.
+            sandboxed.as_tool(AsToolConfig::default().inherit_context(false)),
+            // Explicit: sees exactly this Hub, regardless of the outer run's.
+            explicit.as_tool(AsToolConfig::default().context(Hub { id: "explicit-hub" })),
         ]);
 
-    // The context is supplied once, on the outer run.
-    let options = RunOptions::new().context(DeskHub {
-        base_url: "https://hub.example.com".into(),
-        token: "not-a-real-token".into(),
-    });
+    // The outer run's own context; `trusted` inherits it, the other two do not.
+    let options = RunOptions::new().context(Hub { id: "outer-hub" });
 
-    let input = "Which scenes does the project have, and can the researcher see the hub?";
+    let input = "Check all three and report what each one sees.";
     print::user(input);
-    let result = Runner::run(&desk, input, options).await?;
+    let result = Runner::run(&lead, input, options).await?;
     print::run_items(&result);
     Ok(())
 }
