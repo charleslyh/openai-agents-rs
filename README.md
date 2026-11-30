@@ -136,7 +136,7 @@ Ordered like the web demo's capability checklist, one knowledge point per exampl
 | 23 | `agents_as_tools_stream` | Multi-agent | `AsToolConfig::on_stream`: watch a sub-agent's output while it runs |
 | 24 | `agents_as_tools_context` | Multi-agent | A nested `Agent.as_tool` run inherits the outer run's context; `inherit_context(false)` isolates it |
 | 25 | `teams` | Multi-agent | A lead and two parallel teammates with a shared task list (Rust-only) |
-| 26 | `hitl` | Safety and governance | `RunOptions::resolve_with` approvals, or the explicit `RunState` JSON resume |
+| 26 | `hitl` | Safety and governance | `RunOptions::resolve_with` approvals (in-process) |
 | 27 | `run_state_store` | Safety and governance | `FileRunStateStore`: park a paused run, resume it in another process; signing and expiry (Rust-only) |
 | 28 | `always_approve` | Safety and governance | Sticky `always_approve` |
 | 29 | `input_guardrail` | Safety and governance | Input guardrail tripwire |
