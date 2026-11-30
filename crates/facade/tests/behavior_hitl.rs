@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{
-    Agent, FunctionTool, RunOptions, RunState, Runner, DEFAULT_APPROVAL_REJECTION_MESSAGE,
-    RUN_STATE_SCHEMA_VERSION, SUPPORTED_RUN_STATE_SCHEMAS,
+    Agent, FunctionTool, NeedsResolution, RunOptions, RunState, Runner,
+    DEFAULT_APPROVAL_REJECTION_MESSAGE, RUN_STATE_SCHEMA_VERSION, SUPPORTED_RUN_STATE_SCHEMAS,
 };
 
 /// D-C: Python executes the calls that do not need approval before pausing, so a mixed batch
@@ -243,13 +243,13 @@ async fn dynamic_needs_approval_only_for_matching_args() {
         }),
         |_ctx, args| async move { Ok(serde_json::Value::String(format!("temp:{args}"))) },
     )
-    .with_needs_resolution_fn(|params, _call_id| async move {
+    .with_needs_resolution(NeedsResolution::dynamic(|params, _call_id| async move {
         params
             .get("city")
             .and_then(|c| c.as_str())
             .map(|c| c.contains("Oakland"))
             .unwrap_or(false)
-    });
+    }));
 
     let model = Arc::new(ScriptedModel::new([
         ModelStep::from(ItemHelpers::function_tool_call(

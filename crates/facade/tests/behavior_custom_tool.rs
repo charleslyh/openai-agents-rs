@@ -59,9 +59,9 @@ impl Tool for RefundTool {
                     .unwrap_or(2_500)
                     > threshold
             }))
-            .on_failure(ToolFailureHandling::Custom(Arc::new(|_ctx, error| {
+            .on_failure(ToolFailureHandling::custom(|_ctx, error| {
                 format!("The refund was not made: {error}")
-            })))
+            }))
     }
 
     fn requires(&self) -> &[TypeRequirement] {

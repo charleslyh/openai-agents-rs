@@ -50,14 +50,14 @@ fn get_temperature_tool() -> FunctionTool {
         },
     )
     // Approval can depend on the call: true pauses for a human, false runs at once.
-    .with_needs_resolution_fn(|params, _call_id| async move {
+    .with_needs_resolution(NeedsResolution::dynamic(|params, _call_id| async move {
         // Only Oakland needs a human; the predicate sees the raw arguments before the call is made.
         params
             .get("city")
             .and_then(|c| c.as_str())
             .map(|c| c.contains("Oakland"))
             .unwrap_or(false)
-    })
+    }))
 }
 
 #[tokio::main]

@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{
-    Agent, AsToolConfig, FunctionTool, RunItem, RunOptions, RunState, Runner, ToolResolution,
+    Agent, AsToolConfig, FunctionTool, NeedsResolution, RunItem, RunOptions, RunState, Runner,
+    ToolResolution,
 };
 use serde_json::{json, Value};
 
@@ -29,7 +30,9 @@ fn deferrable(name: &str, invokes: &Arc<AtomicUsize>) -> FunctionTool {
             }
         },
     )
-    .with_needs_resolution_fn(|params, _call_id| async move { params["mode"] == "later" })
+    .with_needs_resolution(NeedsResolution::dynamic(|params, _call_id| async move {
+        params["mode"] == "later"
+    }))
 }
 
 fn output_sent_to_model(model: &ScriptedModel, call_id: &str) -> Option<Value> {

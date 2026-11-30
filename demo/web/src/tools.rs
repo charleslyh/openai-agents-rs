@@ -5,8 +5,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use opai_agents::{
-    AgentsError, FunctionTool, ToolContext, ToolGuardrailFunctionOutput, ToolInputGuardrail,
-    ToolOutputGuardrail, ToolTimeoutBehavior,
+    AgentsError, FunctionTool, NeedsResolution, ToolContext, ToolGuardrailFunctionOutput,
+    ToolInputGuardrail, ToolOutputGuardrail, ToolTimeoutBehavior,
 };
 use serde_json::{json, Value};
 
@@ -336,12 +336,12 @@ pub fn get_temperature(f: &ToolFaults) -> FunctionTool {
             )))
         },
     )
-    .with_needs_resolution_fn(|params, _call_id| async move {
+    .with_needs_resolution(NeedsResolution::dynamic(|params, _call_id| async move {
         params
             .get("city")
             .and_then(Value::as_str)
             .is_some_and(|c| c.to_ascii_lowercase().contains("oakland"))
-    })
+    }))
     .with_tool_input_guardrails(vec![known_city_guardrail(f.guardrail_raises)])
 }
 

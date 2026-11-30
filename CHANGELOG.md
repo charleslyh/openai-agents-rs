@@ -7,6 +7,10 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- `ToolFailureHandling::custom(closure)`: the constructor for the `Custom` variant, matching
+  `NeedsResolution::dynamic` / `ToolEnabled::dynamic`. `FunctionTool::with_failure_error_function`
+  is now a thin wrapper over it, and `ToolPolicy::on_failure` takes `impl Into<ToolFailureHandling>`
+  like its sibling setters `.enabled` / `.needs_resolution`.
 - `ContextReducer`: one trait for strategies that shorten a history, with `ReduceInput`,
   `ReduceOutcome` and `ReduceReport` (tokens before and after, dropped exchanges, summarized),
   and `ChainReducer` to run several in order.
@@ -40,6 +44,10 @@ All notable changes are recorded here. The format follows
   wrapped `Agent::new`, `zero_config_options()` and `Runner::run`; build the agent yourself and pass
   `zero_config_options()?` as the options instead. The options constructor and provider discovery
   stay, because the scaffold templates use them.
+- `FunctionTool::with_needs_resolution_fn`: a parallel setter that only wrapped a closure into
+  `NeedsResolution::Dynamic`. Use `with_needs_resolution(NeedsResolution::dynamic(..))` — the
+  single setter already accepts `impl Into<NeedsResolution>`, and the dynamic constructor belongs
+  on the enum, matching `ToolEnabled::dynamic` / `with_is_enabled`.
 
 ### Fixed
 

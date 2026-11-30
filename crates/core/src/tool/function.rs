@@ -158,12 +158,13 @@ impl FunctionTool {
         self
     }
 
-    /// Format tool errors for the model with `f` instead of the default message.
+    /// Format tool errors for the model with `f` instead of the default message
+    /// (shorthand for `ToolFailureHandling::custom(f)`).
     pub fn with_failure_error_function<F>(mut self, f: F) -> Self
     where
         F: Fn(&RunContextWrapper, &AgentsError) -> String + Send + Sync + 'static,
     {
-        self.failure_error_function = ToolFailureHandling::Custom(Arc::new(f));
+        self.failure_error_function = ToolFailureHandling::custom(f);
         self
     }
 
@@ -179,23 +180,10 @@ impl FunctionTool {
         self
     }
 
-    /// Pause every call (`true`) or none (`false`) for resolution before invoke.
+    /// Pause every call (`true`/`false`), or per call via [`NeedsResolution::dynamic`], before
+    /// resolution.
     pub fn with_needs_resolution(mut self, needs: impl Into<NeedsResolution>) -> Self {
         self.needs_resolution = needs.into();
-        self
-    }
-
-    /// Decide per call, from its arguments and call id, whether it pauses for resolution.
-    pub fn with_needs_resolution_fn<F, Fut>(mut self, f: F) -> Self
-    where
-        F: Fn(Value, String) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = bool> + Send + 'static,
-    {
-        let f = Arc::new(f);
-        self.needs_resolution = NeedsResolution::Dynamic(Arc::new(move |params, call_id| {
-            let f = Arc::clone(&f);
-            Box::pin(async move { f(params, call_id).await })
-        }));
         self
     }
 

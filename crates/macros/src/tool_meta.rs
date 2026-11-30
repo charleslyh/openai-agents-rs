@@ -151,9 +151,9 @@ pub(crate) fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         .map(|seconds| quote! { .timeout(#seconds) });
     let on_failure = attrs.on_failure.map(|text| {
         quote! {
-            .on_failure(opai_agents::ToolFailureHandling::Custom(std::sync::Arc::new(
+            .on_failure(opai_agents::ToolFailureHandling::custom(
                 |_ctx, __error| format!(#text, error = __error),
-            )))
+            ))
         }
     });
     let requires = &attrs.requires;

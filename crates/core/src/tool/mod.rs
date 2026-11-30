@@ -40,6 +40,14 @@ pub enum ToolFailureHandling {
 }
 
 impl ToolFailureHandling {
+    /// Build a [`ToolFailureHandling::Custom`] from a closure.
+    pub fn custom<F>(f: F) -> Self
+    where
+        F: Fn(&RunContextWrapper, &AgentsError) -> String + Send + Sync + 'static,
+    {
+        Self::Custom(Arc::new(f))
+    }
+
     /// Resolve the failure into model-visible text, or hand the error back to abort the run.
     pub fn handle(
         &self,
@@ -370,10 +378,11 @@ impl ToolPolicy {
         self
     }
 
-    /// Choose how a returned error reaches the model (or aborts the run).
+    /// Choose how a returned error reaches the model (or aborts the run); build a [`Custom`](ToolFailureHandling::Custom)
+    /// handler from a closure with [`ToolFailureHandling::custom`].
     #[must_use]
-    pub fn on_failure(mut self, handling: ToolFailureHandling) -> Self {
-        self.failure_error_function = handling;
+    pub fn on_failure(mut self, handling: impl Into<ToolFailureHandling>) -> Self {
+        self.failure_error_function = handling.into();
         self
     }
 
