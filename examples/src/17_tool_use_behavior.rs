@@ -64,11 +64,11 @@ async fn stop_by_model() -> ExampleResult {
 /// Read the answer from `final_output`, or from `RunEnd::Completed` in a streamed run's last
 /// event (example `fire_and_forget`); do not look for a Message item.
 async fn stop_on_first_tool() -> ExampleResult {
-    let (agent, spy) = agent(LOOKUP_FIRST, vec![lookup()])?;
+    let (agent, trace) = agent(LOOKUP_FIRST, vec![lookup()])?;
     let agent = agent.tool_use_behavior(ToolUseBehavior::StopOnFirstTool);
     report(
         "StopOnFirstTool: the tool's result is the answer",
-        (agent, spy),
+        (agent, trace),
         RunOptions::new(),
         "run failed",
     )
@@ -79,7 +79,7 @@ async fn stop_on_first_tool() -> ExampleResult {
 /// Only the named tool ends the run. `lookup` is an ordinary step whose result goes back to the
 /// model; calling `submit_answer` is the signal that the work is done, and its result is the answer.
 async fn stop_at_tools() -> ExampleResult {
-    let (agent, spy) = agent(
+    let (agent, trace) = agent(
         "Call lookup, then call submit_answer with the status to finish.",
         vec![lookup(), submit_answer()],
     )?;
@@ -88,7 +88,7 @@ async fn stop_at_tools() -> ExampleResult {
     });
     report(
         "StopAtTools [submit_answer]: `lookup` goes back to the model, `submit_answer` ends the run",
-        (agent, spy),
+        (agent, trace),
         RunOptions::new(),
         "run failed",
     )
@@ -100,7 +100,7 @@ async fn stop_at_tools() -> ExampleResult {
 /// and returns either a final output (stop) or `run_llm_again` (go back to the model); the final
 /// output here is a value built from the result, not the raw tool output.
 async fn stop_by_custom() -> ExampleResult {
-    let (agent, spy) = agent(LOOKUP_FIRST, vec![lookup()])?;
+    let (agent, trace) = agent(LOOKUP_FIRST, vec![lookup()])?;
     let stop_when_shipped = ToolUseBehavior::Custom(Arc::new(|_ctx, results| {
         match results.iter().find(|r| r.output == "shipped") {
             Some(r) => ToolsToFinalOutputResult::final_output(serde_json::json!({
@@ -114,7 +114,7 @@ async fn stop_by_custom() -> ExampleResult {
 
     report(
         "Custom: your function decides when to stop, here on a `shipped` result",
-        (agent, spy),
+        (agent, trace),
         RunOptions::new(),
         "run failed",
     )

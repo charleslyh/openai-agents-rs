@@ -22,12 +22,12 @@
 
 mod common;
 
+use common::model_calls::Trace;
 use common::print;
-use common::spy::Spy;
 
 use std::sync::Arc;
 
-use opai_agents::{Agent, Model, RunOptions, Runner};
+use opai_agents::{Agent, Model, RunHooks, RunOptions, Runner};
 
 /// What the service knows about the caller.
 struct User {
@@ -78,21 +78,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     ];
 
     // One agent serves every user; only the `RunOptions` differ.
-    let spy = Spy::new(common::model()?);
-    let agent = support_agent(Arc::clone(&spy) as Arc<dyn Model>);
+    let model: Arc<dyn Model> = common::model()?;
+    let trace = Trace::new();
+    let agent = support_agent(Arc::clone(&model));
 
-    for (i, user) in users.into_iter().enumerate() {
-        let mut options = RunOptions::new();
+    for user in users {
+        let mut options = RunOptions::new().hooks(trace.clone() as Arc<dyn RunHooks>);
         let label = user.as_ref().map_or("no user", |u| u.name);
         if let Some(user) = user {
             options = options.context(user);
         }
+        // The trace holds one call per run, so the first call belongs to this run.
+        let calls_before = trace.calls().len();
         let result = Runner::run(&agent, "I need help.", options).await?;
+        let prompt = trace.calls()[calls_before].instructions.clone();
         print::tag_block(
             label,
             &format!(
-                "system prompt: {}\nreply        : {}",
-                spy.calls()[i].instructions,
+                "system prompt: {prompt}\nreply        : {}",
                 result.final_output_as_str().unwrap_or_default()
             ),
         );

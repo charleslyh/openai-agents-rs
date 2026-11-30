@@ -9,11 +9,11 @@
 
 #![allow(dead_code)]
 
+pub mod items;
 pub mod model_calls;
 pub mod narrator;
 pub mod paths;
 pub mod print;
-pub mod spy;
 pub mod stream;
 
 use std::io;

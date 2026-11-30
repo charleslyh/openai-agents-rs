@@ -50,7 +50,7 @@ fn forcing(choice: ToolChoice) -> ModelSettings {
 /// Pin one tool. Two tools are offered, yet the first call must be `lookup`; the choice is then
 /// reset (the default), so the second call is free and the model answers.
 async fn function_choice() -> ExampleResult {
-    let (agent, spy) = agent(
+    let (agent, trace) = agent(
         "Find the order status with lookup, then answer. Do not call submit_answer.",
         vec![lookup(), submit_answer()],
     )?;
@@ -58,7 +58,7 @@ async fn function_choice() -> ExampleResult {
         "tool_choice Function(\"lookup\"): this tool, first",
         (
             agent.model_settings(forcing(ToolChoice::Function("lookup".into()))),
-            spy,
+            trace,
         ),
         RunOptions::new(),
         "run failed",
@@ -74,12 +74,12 @@ async fn function_choice() -> ExampleResult {
 ///   the model answers.
 /// * `false`: it stays, so the model must call a tool every turn and only `max_turns` stops it.
 async fn required_choice(reset: bool) -> ExampleResult {
-    let (agent, spy) = agent(LOOKUP_FIRST, vec![lookup()])?;
+    let (agent, trace) = agent(LOOKUP_FIRST, vec![lookup()])?;
     let mut agent = agent.model_settings(forcing(ToolChoice::Required));
     agent.reset_tool_choice = reset;
     report(
         &format!("tool_choice Required, reset_tool_choice = {reset}"),
-        (agent, spy),
+        (agent, trace),
         // A tool the model must call never lets the model answer, so cap the turns instead of
         // looping.
         RunOptions::new().max_turns(3),

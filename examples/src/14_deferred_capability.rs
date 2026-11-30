@@ -19,13 +19,13 @@
 
 mod common;
 
+use common::model_calls::Trace;
 use common::print;
-use common::spy::Spy;
 
 use std::sync::Arc;
 
 use opai_agents::prelude::*;
-use opai_agents::{function_tool, NamedCapability};
+use opai_agents::{function_tool, NamedCapability, RunHooks};
 
 /// Count the customers in the orders database.
 #[function_tool]
@@ -46,22 +46,23 @@ fn database() -> NamedCapability {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // The spy records which tools each model call is offered, to make the deferral observable.
-    let spy = Spy::new(common::model()?);
+    // The trace records which tools each model call is offered, to make the deferral observable.
+    let trace = Trace::new();
 
     let agent = Agent::new("Analyst")
         .instructions("Answer questions about the shop's data.")
-        .model(Arc::clone(&spy) as Arc<dyn Model>)
+        .model(common::model()?)
         .capability(database());
 
     let input = "How many customers are there? Look at the database.";
     print::user(input);
 
-    let result = Runner::run(&agent, input, RunOptions::new()).await?;
+    let options = RunOptions::new().hooks(trace.clone() as Arc<dyn RunHooks>);
+    let result = Runner::run(&agent, input, options).await?;
     print::run_items(&result);
 
     // Expect `customer_count` to be missing from the first call and present after loading.
-    for (i, call) in spy.calls().iter().enumerate() {
+    for (i, call) in trace.calls().iter().enumerate() {
         print::note(&format!(
             "model call {}: tools offered {:?}",
             i + 1,

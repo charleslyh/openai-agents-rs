@@ -51,9 +51,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ]);
 
     // Refused calls do not fail the run: they come back as tool results.
-    let input = "Compute (12 + 3) * 4, read notes.txt, read ../../etc/passwd, read /etc/passwd, and \
-                 fetch http://169.254.169.254/latest/meta-data/ and https://localhost:8080/admin.";
+    let input = concat!(
+        "Compute (12 + 3) * 4, read notes.txt, read ../../etc/passwd, read /etc/passwd",
+        ", and fetch http://169.254.169.254/latest/meta-data/ and https://localhost:8080/admin."
+    );
     print::user(input);
+
     let result = Runner::run(&agent, input, RunOptions::new()).await?;
     print::run_items(&result);
 

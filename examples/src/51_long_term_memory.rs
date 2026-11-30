@@ -28,15 +28,15 @@
 
 mod common;
 
+use common::model_calls::Trace;
 use common::print;
-use common::spy::Spy;
 
 use std::sync::Arc;
 
 use opai_agents::{
     offload_capability, Agent, CompactingSession, FactMemory, FactMemorySession, FactRecall,
-    InMemoryBlobStore, InMemoryFactStore, InMemorySession, Model, ModelFactExtractor, ModelOptions,
-    OffloadToolOutputs, RunOptions, Runner, Session,
+    InMemoryBlobStore, InMemoryFactStore, InMemorySession, ModelFactExtractor, ModelOptions,
+    OffloadToolOutputs, RunHooks, RunOptions, Runner, Session,
 };
 use serde_json::json;
 
@@ -135,15 +135,16 @@ async fn long_term_facts() -> Result<(), Box<dyn std::error::Error>> {
     print::tag_block("remembered", &remembered.join("\n"));
 
     // Conversation two, a different session: the facts are in the instructions.
-    let spy = Spy::new(common::model()?);
+    let trace = Trace::new();
     let agent = Agent::new("Assistant")
         .instructions("Be helpful.")
-        .model(Arc::clone(&spy) as Arc<dyn Model>);
+        .model(common::model()?);
     let second: Arc<dyn Session> = InMemorySession::shared("chat-2");
-    let result = Runner::run(&agent, "How do I read a file?", with_recall(second)).await?;
+    let options = with_recall(second).hooks(trace.clone() as Arc<dyn RunHooks>);
+    let result = Runner::run(&agent, "How do I read a file?", options).await?;
     print::tag_block(
         "instructions of the model call in the new conversation",
-        &spy.calls()[0].instructions,
+        &trace.calls()[0].instructions,
     );
     print::run_items(&result);
 

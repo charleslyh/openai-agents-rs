@@ -30,13 +30,14 @@
 
 mod common;
 
+use common::model_calls::Trace;
 use common::print;
-use common::spy::Spy;
 
-use std::sync::{Arc, Mutex};
-
-use opai_agents::{handoff, handoff_input_filter, Agent, Model, RunOptions, Runner, ToolEnabled};
+use opai_agents::{
+    handoff, handoff_input_filter, Agent, RunHooks, RunOptions, Runner, ToolEnabled,
+};
 use serde_json::{json, Value};
+use std::sync::{Arc, Mutex};
 
 /// Carried in the run context; the model never sees it.
 struct Customer {
@@ -45,17 +46,14 @@ struct Customer {
 
 struct Scene {
     triage: Agent,
-    triage_model: Arc<Spy>,
-    refunds_model: Arc<Spy>,
     reasons: Arc<Mutex<Vec<Value>>>,
 }
 
 fn scene() -> Result<Scene, Box<dyn std::error::Error>> {
-    let refunds_model = Spy::new(common::model()?);
     let refunds = Agent::new("Refunds")
         .instructions("Issue the refund the customer asks for and confirm it briefly.")
         .handoff_description("Issues refunds.")
-        .model(Arc::clone(&refunds_model) as Arc<dyn Model>);
+        .model(common::model()?);
 
     let legal = Agent::new("Legal")
         .instructions("Answer questions about contracts and disputes briefly.")
@@ -97,31 +95,32 @@ fn scene() -> Result<Scene, Box<dyn std::error::Error>> {
             .is_some_and(|c| c.plan == "enterprise")
     }));
 
-    let triage_model = Spy::new(common::model()?);
     let triage = Agent::new("Triage")
         .instructions(
             "Route the customer to the right team by handing off, and say why you are doing it.",
         )
-        .model(Arc::clone(&triage_model) as Arc<dyn Model>)
+        .model(common::model()?)
         // Handoffs built with `handoff(..)` and plain agents can be mixed here.
         .handoffs(vec![to_refunds, to_legal]);
-    Ok(Scene {
-        triage,
-        triage_model,
-        refunds_model,
-        reasons,
-    })
+    Ok(Scene { triage, reasons })
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // One trace for the whole run: each call carries the agent that made it, so Triage's and
+    // Refunds' calls are told apart by `agent` instead of by wrapping each model.
+    let trace = Trace::new();
+    let hooks = || trace.clone() as Arc<dyn RunHooks>;
+
     // ---- 1. Free plan: one handoff offered, a reason captured, history filtered. ----
     let free = scene()?;
     let result = Runner::run(
         &free.triage,
         "I was charged twice for order A-1001.",
         // The plan travels in the run context; the model never sees it, only its effect.
-        RunOptions::new().context(Customer { plan: "free" }),
+        RunOptions::new()
+            .context(Customer { plan: "free" })
+            .hooks(hooks()),
     )
     .await?;
 
@@ -132,36 +131,48 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .iter()
         .map(Value::to_string)
         .collect();
-    let refunds_input = free
-        .refunds_model
-        .calls()
-        .first()
-        .map_or("(the model did not hand off)".to_string(), |c| {
-            c.input.to_string()
+    let calls = trace.calls();
+    let refunds_input = calls
+        .iter()
+        .find(|call| call.agent == "Refunds")
+        .map_or("(the model did not hand off)".to_string(), |call| {
+            call.input.to_string()
         });
     print::tag_block(
         "free plan",
         &format!(
-            "tools offered to the model : {:?}\nreason given for handoff   : {reasons:?}\nfinal agent                : {}\nanswer                     : {}\nwhat Refunds received      : {refunds_input}",
-            free.triage_model.calls()[0].tools,
+            // `concat!` hides the literal from `format!`, so no inline `{name}` captures here.
+            concat!(
+                "tools offered to the model : {:?}\n",
+                "reason given for handoff   : {:?}\n",
+                "final agent                : {}\n",
+                "answer                     : {}\n",
+                "what Refunds received      : {}",
+            ),
+            calls[0].tools,
+            reasons,
             result.last_agent_name,
             result.final_output_as_str().unwrap_or_default(),
+            refunds_input,
         ),
     );
 
     // ---- 2. Enterprise plan: the same agent, one more handoff available. ----
     let enterprise = scene()?;
+    let before = trace.calls().len();
     Runner::run(
         &enterprise.triage,
         "We need to review our contract.",
-        RunOptions::new().context(Customer { plan: "enterprise" }),
+        RunOptions::new()
+            .context(Customer { plan: "enterprise" })
+            .hooks(hooks()),
     )
     .await?;
     print::tag_block(
         "enterprise plan",
         &format!(
             "tools offered to the model : {:?}",
-            enterprise.triage_model.calls()[0].tools
+            trace.calls()[before].tools
         ),
     );
     Ok(())

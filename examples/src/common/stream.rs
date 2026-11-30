@@ -13,6 +13,7 @@ use opai_agents::{
     ItemHelpers, OutputOrigin, RunEnd, RunItem, RunItemStreamName, RunSummary, StreamEvent,
 };
 
+use super::items;
 use super::print::{self, Section};
 
 /// Prints a stream of events in the shared transcript format and counts what went by.
@@ -146,7 +147,7 @@ impl<W: Write> Printer<W> {
                 self.advance_turn_if_needed()?;
                 // A provider that sends no reasoning deltas hands over the whole item here.
                 if !self.streamed_reasoning {
-                    let text = print::reasoning_text(item);
+                    let text = items::reasoning_text(item);
                     if !text.is_empty() {
                         self.out.reasoning(&text)?;
                     }

@@ -31,6 +31,7 @@
 
 mod common;
 
+use common::items;
 use common::print;
 
 use std::sync::Arc;
@@ -80,24 +81,8 @@ impl RunHooks for ModelInputLog {
         _model_settings: &ModelSettings,
         _tools: &[FunctionTool],
     ) {
-        print::tag_block("model input", &render_items(input_items));
+        print::tag_block("model input", &items::lines(input_items));
     }
-}
-
-/// One `[role] text` line per item — the same Responses-format JSON a model request carries, read
-/// back for a human instead of sent to a model.
-fn render_items(items: &[Value]) -> String {
-    items
-        .iter()
-        .map(|item| {
-            let role = item["role"]
-                .as_str()
-                .or_else(|| item["type"].as_str())
-                .unwrap_or("?");
-            format!("[{role}] {}", print::item_text(item))
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
 }
 
 #[tokio::main]

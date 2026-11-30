@@ -16,7 +16,7 @@ use opai_agents::{
 };
 use serde_json::Value;
 
-use super::print;
+use super::{items, print};
 
 pub const QUESTION: &str = "Where is my order?";
 pub const LOOKUP_FIRST: &str = "Call lookup once to find the order status, then answer.";
@@ -24,6 +24,8 @@ pub const LOOKUP_FIRST: &str = "Call lookup once to find the order status, then 
 /// One model call as it was seen by the hooks.
 #[derive(Clone)]
 pub struct Call {
+    /// The agent that made the call; a handoff changes it between calls of one run.
+    pub agent: String,
     /// Names of the tools offered to the model.
     pub tools: Vec<String>,
     /// The system instructions.
@@ -39,47 +41,20 @@ pub struct Call {
 }
 
 impl Call {
-    /// The text of the answer, if the model wrote any.
-    pub fn text(&self) -> String {
-        self.output
-            .iter()
-            .filter(|item| item["type"] == "message")
-            .flat_map(|item| item["content"].as_array().into_iter().flatten())
-            .filter_map(|part| part["text"].as_str())
-            .collect::<Vec<_>>()
-            .join("")
+    /// The text of the answer, if the model wrote any. Reasoning is left out: a summary is not
+    /// what the model said.
+    pub fn answer(&self) -> String {
+        self.output.iter().map(items::message_text).collect()
     }
 
     /// The tools the model asked for: `(call_id, name, arguments)`.
     pub fn tool_calls(&self) -> Vec<(String, String, String)> {
-        self.output
-            .iter()
-            .filter(|item| item["type"] == "function_call")
-            .map(|item| {
-                (
-                    item["call_id"].as_str().unwrap_or("?").to_string(),
-                    item["name"].as_str().unwrap_or("?").to_string(),
-                    item["arguments"].as_str().unwrap_or("{}").to_string(),
-                )
-            })
-            .collect()
+        items::tool_calls(&self.output)
     }
 
     /// The tool results this call was given: `(call_id, output)`.
     pub fn tool_outputs(&self) -> Vec<(String, String)> {
-        self.input
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter(|item| item["type"] == "function_call_output")
-            .map(|item| {
-                let output = match &item["output"] {
-                    Value::String(text) => text.clone(),
-                    other => other.to_string(),
-                };
-                (item["call_id"].as_str().unwrap_or("?").to_string(), output)
-            })
-            .collect()
+        items::tool_outputs(self.input.as_array().map_or(&[], Vec::as_slice))
     }
 }
 
@@ -103,12 +78,13 @@ impl RunHooks for Trace {
     async fn on_llm_attempt(
         &self,
         _context: RunContextWrapper,
-        _agent: &Agent,
+        agent: &Agent,
         attempt: &LlmAttempt<'_>,
         outcome: Result<&ModelResponse, &ModelError>,
     ) {
         let mut calls = self.0.lock().expect("calls");
         calls.push(Call {
+            agent: agent.name.clone(),
             tools: attempt.tools.iter().map(|t| t.name.clone()).collect(),
             instructions: attempt.system_prompt.unwrap_or_default().to_string(),
             input: Value::Array(attempt.input_items.to_vec()),
@@ -143,10 +119,7 @@ fn tool_results(result: &RunResult) -> Vec<(String, String)> {
         .filter_map(|item| match item {
             RunItem::ToolCallOutput(out) => Some((
                 out.raw_item["call_id"].as_str().unwrap_or("?").to_string(),
-                match &out.output {
-                    Value::String(text) => text.clone(),
-                    other => other.to_string(),
-                },
+                items::tool_output_text(&out.output),
             )),
             _ => None,
         })
@@ -182,7 +155,7 @@ fn trace(calls: &[Call], ran: &[(String, String)], ending: &str) -> String {
             lines.push(format!("  model asked  : {name}({arguments})"));
             lines.push(format!("  tool returned: {result}"));
         }
-        let text = call.text();
+        let text = call.answer();
         if !text.is_empty() {
             lines.push(format!("  model wrote  : {text}"));
         }

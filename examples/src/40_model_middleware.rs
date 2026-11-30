@@ -24,15 +24,15 @@
 
 mod common;
 
+use common::model_calls::Trace;
 use common::print;
-use common::spy::Spy;
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use opai_agents::{
-    Agent, AgentsError, Model, ModelInputData, ModelMiddleware, ModelOptions, RunConfig,
-    RunContextWrapper, RunOptions, Runner,
+    Agent, AgentsError, ModelInputData, ModelMiddleware, ModelOptions, RunConfig,
+    RunContextWrapper, RunHooks, RunOptions, Runner,
 };
 use serde_json::Value;
 
@@ -106,20 +106,22 @@ impl ModelMiddleware for AddNote {
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Below the middlewares, so it records what actually left the process.
-    let spy = Spy::new(common::model()?);
+    // The hooks fire after the middlewares, so the trace records what actually leaves the process.
+    let trace = Trace::new();
     let agent = Agent::new("Assistant")
         .instructions("You help users draft short e-mails.")
-        .model(Arc::clone(&spy) as Arc<dyn Model>);
+        .model(common::model()?);
 
-    let options = RunOptions::new().config(
-        RunConfig::default().with_model(
-            ModelOptions::new()
-                // Order matters: each middleware sees the previous one's output.
-                .middleware(RedactEmails)
-                .middleware(AddNote("Never repeat personal data.")),
-        ),
-    );
+    let options = RunOptions::new()
+        .config(
+            RunConfig::default().with_model(
+                ModelOptions::new()
+                    // Order matters: each middleware sees the previous one's output.
+                    .middleware(RedactEmails)
+                    .middleware(AddNote("Never repeat personal data.")),
+            ),
+        )
+        .hooks(trace.clone() as Arc<dyn RunHooks>);
 
     let input = "Write to alice@example.com about the invoice.";
     print::user(input);
@@ -127,7 +129,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     print::run_items(&result);
 
     // Compare with the caller's input above: only the model's copy is redacted.
-    let call = spy.calls().remove(0);
+    let call = trace.calls().remove(0);
     print::tag_block(
         "model received",
         &format!(

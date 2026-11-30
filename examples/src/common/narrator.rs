@@ -43,7 +43,7 @@ use opai_agents::{
 use serde_json::Value;
 
 use super::print::{self, Printer};
-use super::ExampleApi;
+use super::{items, ExampleApi};
 
 /// One printer for every narrator, so a handoff continues the same transcript.
 static NARRATION: Mutex<Option<Narration<Stdout>>> = Mutex::new(None);
@@ -98,7 +98,7 @@ impl RunHooks for Narrator {
                 .iter()
                 .rev()
                 .find(|item| item["role"] == "user")
-                .map(print::item_text)
+                .map(items::text)
                 .unwrap_or_default(),
         };
         narrate(|narration| narration.start(&text));
@@ -213,31 +213,7 @@ impl<W: Write> Narration<W> {
             let _ = self.printer.next_turn();
         }
         let _ = self.printer.agent(agent);
-
-        let mut asked_for_tools = false;
-        for item in output {
-            match item["type"].as_str() {
-                Some("reasoning") => {
-                    let text = print::item_text(item);
-                    if !text.is_empty() {
-                        let _ = self.printer.reasoning(&text);
-                    }
-                }
-                Some("message") => {
-                    let text = print::item_text(item);
-                    if !text.is_empty() {
-                        let _ = self.printer.text(&text);
-                    }
-                }
-                Some("function_call") => {
-                    let (name, arguments, call_id) = print::tool_call_parts(item);
-                    let _ = self.printer.tool_request(&name, Some(&call_id), &arguments);
-                    asked_for_tools = true;
-                }
-                _ => {}
-            }
-        }
-        self.after_tools = asked_for_tools;
+        self.after_tools = print::write_response_items(&mut self.printer, output).unwrap_or(false);
         if let Some(usage) = usage {
             let _ = self.printer.usage(&format!(
                 "{} in ({} cached), {} out, {} total",

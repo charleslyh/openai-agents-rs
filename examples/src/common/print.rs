@@ -40,8 +40,10 @@ use std::collections::HashMap;
 use std::io::{self, IsTerminal, Write};
 use std::sync::Arc;
 
-use opai_agents::{ItemHelpers, OutputOrigin, RunEnd, RunItem, RunResult, Session};
+use opai_agents::{OutputOrigin, RunEnd, RunItem, RunResult, Session};
 use serde_json::Value;
+
+use super::items;
 
 const INDENT: &str = "    ";
 const BODY_INDENT: &str = "        ";
@@ -911,11 +913,11 @@ pub async fn history(
 ///
 /// Reasoning items carry their text in `summary`, so they are included rather than dropped;
 /// only items with no text at all (e.g. a tool call) cannot produce a line.
-fn history_entries(items: &[Value]) -> Vec<(String, String)> {
-    items
+fn history_entries(stored: &[Value]) -> Vec<(String, String)> {
+    stored
         .iter()
         .filter_map(|item| {
-            let (role, text) = stored_item_text(item);
+            let (role, text) = items::stored(item);
             (!text.is_empty()).then(|| (history_header(&role), text))
         })
         .collect()
@@ -937,39 +939,6 @@ fn history_summary(shown: usize, stored: usize) -> String {
     } else {
         format!("{shown} shown of {stored} stored items")
     }
-}
-
-/// Text carried by a stored or completed item.
-///
-/// Responses reasoning items keep it in `summary`, Chat Completions ones in `content`; either
-/// field may be a plain string or an array of `{"text": ..}` parts. Both `stored_item_text` and
-/// `reasoning_text` use this, so a reasoning item is never dropped because of its shape.
-pub(crate) fn item_text(value: &Value) -> String {
-    let mut pieces = Vec::new();
-    for key in ["content", "summary"] {
-        let text = match &value[key] {
-            Value::String(s) => s.clone(),
-            Value::Array(parts) => parts
-                .iter()
-                .filter_map(|part| part["text"].as_str())
-                .collect::<Vec<_>>()
-                .join(""),
-            _ => String::new(),
-        };
-        if !text.is_empty() {
-            pieces.push(text);
-        }
-    }
-    pieces.join("\n")
-}
-
-fn stored_item_text(item: &Value) -> (String, String) {
-    let role = item["role"]
-        .as_str()
-        .or_else(|| item["type"].as_str())
-        .unwrap_or("?")
-        .to_string();
-    (role, item_text(item))
 }
 
 /// Print a completed run's items, then its final output when the items do not already show it.
@@ -1070,29 +1039,21 @@ fn write_items<W: Write>(printer: &mut Printer<W>, items: &[RunItem]) -> io::Res
             saw_tool = false;
         }
         match item {
-            RunItem::Reasoning(_) => write_reasoning_item(printer, item)?,
-            RunItem::ToolCall(call) => {
-                let (name, arguments, call_id) = tool_call_parts(&call.raw_item);
-                printer.tool_request(&name, Some(&call_id), &arguments)?;
-                saw_tool = true;
-            }
-            RunItem::ToolCallOutput(output) => {
-                let (name, call_id) = tool_output_parts(&output.raw_item);
-                printer.tool_respond(&name, Some(&call_id), &output.output)?;
-            }
-            RunItem::Message(message) => {
-                let text = ItemHelpers::text_message_output(message);
-                if !text.is_empty() {
-                    printer.text(&text)?;
-                }
+            // Reasoning, the answer and a plain tool round trip are rendered from the raw item by
+            // the same function a live response goes through; only handoffs need the run's view.
+            RunItem::Reasoning(_)
+            | RunItem::Message(_)
+            | RunItem::ToolCall(_)
+            | RunItem::ToolCallOutput(_) => {
+                saw_tool |= write_response_items(printer, std::slice::from_ref(item.raw_item()))?;
             }
             RunItem::HandoffCall(call) => {
-                let (name, arguments, call_id) = tool_call_parts(&call.raw_item);
+                let (name, arguments, call_id) = items::tool_call_parts(&call.raw_item);
                 printer.tool_request(&name, Some(&call_id), &arguments)?;
                 saw_tool = true;
             }
             RunItem::HandoffOutput(handoff) => {
-                let (_, call_id) = tool_output_parts(&handoff.raw_item);
+                let (_, call_id) = items::tool_output_parts(&handoff.raw_item);
                 printer.tool_respond("handoff", Some(&call_id), &handoff.raw_item["output"])?;
                 if !handoff.target_agent_name.is_empty() {
                     printer.agent(&handoff.target_agent_name)?;
@@ -1104,54 +1065,51 @@ fn write_items<W: Write>(printer: &mut Printer<W>, items: &[RunItem]) -> io::Res
     printer.finish()
 }
 
-/// Text of a completed reasoning item, whatever shape the provider used to store it.
-pub(crate) fn reasoning_text(item: &RunItem) -> String {
-    item_text(item.raw_item())
-}
-
-/// Print one item's reasoning text, if it is a reasoning item with content.
-fn write_reasoning_item<W: Write>(printer: &mut Printer<W>, item: &RunItem) -> io::Result<()> {
-    if let RunItem::Reasoning(_) = item {
-        let text = reasoning_text(item);
-        if !text.is_empty() {
-            printer.reasoning(&text)?;
+/// Write a model response's output items — reasoning, its messages, the tool calls it asked for —
+/// through a printer that already sits on the right turn.
+///
+/// Returns whether the response asked for a tool, which is what tells the next call that it opens
+/// a new turn. Takes the raw output items rather than [`RunItem`]s, so a live response and a
+/// completed run are rendered by the same rules.
+pub(crate) fn write_response_items<W: Write>(
+    printer: &mut Printer<W>,
+    output: &[Value],
+) -> io::Result<bool> {
+    let mut asked_for_tools = false;
+    for item in output {
+        match item["type"].as_str() {
+            Some("reasoning") => {
+                let text = items::text(item);
+                if !text.is_empty() {
+                    printer.reasoning(&text)?;
+                }
+            }
+            Some("message") => {
+                let text = items::message_text(item);
+                if !text.is_empty() {
+                    printer.text(&text)?;
+                }
+            }
+            Some("function_call") => {
+                let (name, arguments, call_id) = items::tool_call_parts(item);
+                printer.tool_request(&name, Some(&call_id), &arguments)?;
+                asked_for_tools = true;
+            }
+            Some("function_call_output") => {
+                let (name, call_id) = items::tool_output_parts(item);
+                printer.tool_respond(&name, Some(&call_id), &item["output"])?;
+            }
+            _ => {}
         }
     }
-    Ok(())
-}
-
-pub(crate) fn tool_call_parts(value: &Value) -> (String, String, String) {
-    let name = value["name"].as_str().unwrap_or("tool").to_string();
-    let arguments = value["arguments"]
-        .as_str()
-        .map(str::to_string)
-        .unwrap_or_else(|| value["arguments"].to_string());
-    let call_id = value["call_id"]
-        .as_str()
-        .or_else(|| value["id"].as_str())
-        .unwrap_or("?")
-        .to_string();
-    (name, arguments, call_id)
-}
-
-fn tool_output_parts(value: &Value) -> (String, String) {
-    let call_id = value["call_id"]
-        .as_str()
-        .or_else(|| value["id"].as_str())
-        .unwrap_or("?")
-        .to_string();
-    let name = value["name"]
-        .as_str()
-        .map(str::to_string)
-        .unwrap_or_else(|| "tool".to_string());
-    (name, call_id)
+    Ok(asked_for_tools)
 }
 
 #[cfg(test)]
 mod tests {
     use opai_agents::{
-        HandoffCallItem, HandoffOutputItem, MessageOutputItem, ReasoningItem, ToolCallItem,
-        ToolCallOutputItem,
+        HandoffCallItem, HandoffOutputItem, ItemHelpers, MessageOutputItem, ReasoningItem,
+        ToolCallItem, ToolCallOutputItem,
     };
     use serde_json::json;
 
@@ -1394,14 +1352,19 @@ mod tests {
         let respond = output
             .find("[1][tool][transfer_to_billing][c1] respond")
             .expect("respond");
-        let billing_assistant = output.find("\"assistant\": \"Billing\"").expect("respond body");
+        let billing_assistant = output
+            .find("\"assistant\": \"Billing\"")
+            .expect("respond body");
         let billing = output.find("[agent(Billing)]").expect("billing header");
         let answer = output.find("You owe 10.").expect("answer");
         assert!(
             triage < request && request < respond && respond < billing && billing < answer,
             "{output}"
         );
-        assert!(billing_assistant > respond && billing_assistant < billing, "{output}");
+        assert!(
+            billing_assistant > respond && billing_assistant < billing,
+            "{output}"
+        );
     }
 
     #[test]
@@ -1619,43 +1582,8 @@ mod tests {
     }
 
     #[test]
-    fn stored_reasoning_items_expose_their_text() {
-        let (role, text) = stored_item_text(&json!({
-            "type": "reasoning",
-            "summary": [{"text": "internal thought", "type": "summary_text"}]
-        }));
-        assert_eq!(role, "reasoning");
-        assert_eq!(text, "internal thought");
-
-        let (role, text) = stored_item_text(&json!({
-            "type": "reasoning",
-            "content": [{"text": "chat thought", "type": "reasoning_text"}],
-            "summary": []
-        }));
-        assert_eq!(role, "reasoning");
-        assert_eq!(text, "chat thought");
-    }
-
-    #[test]
-    fn reasoning_text_reads_both_provider_shapes() {
-        let summary = RunItem::Reasoning(ReasoningItem {
-            agent_name: "A".into(),
-            raw_item: json!({"type": "reasoning", "summary": [{"text": "plan"}]}),
-        });
-        let content = RunItem::Reasoning(ReasoningItem {
-            agent_name: "A".into(),
-            raw_item: json!({
-                "type": "reasoning",
-                "content": [{"text": "think", "type": "reasoning_text"}]
-            }),
-        });
-        assert_eq!(reasoning_text(&summary), "plan");
-        assert_eq!(reasoning_text(&content), "think");
-    }
-
-    #[test]
     fn history_prints_reasoning_instead_of_skipping_it() {
-        let (role, text) = stored_item_text(&json!({
+        let (role, text) = items::stored(&json!({
             "type": "reasoning",
             "summary": [{"text": "internal thought", "type": "summary_text"}]
         }));
@@ -1702,19 +1630,11 @@ mod tests {
     #[test]
     fn answer_layout_prints_reasoning_and_is_unchanged_without_it() {
         let with_reasoning = printed("A", |p| {
-            let items = vec![
-                RunItem::Reasoning(ReasoningItem {
-                    agent_name: "A".into(),
-                    raw_item: json!({"type": "reasoning", "summary": [{"text": "plan"}]}),
-                }),
-                RunItem::Message(MessageOutputItem {
-                    agent_name: "A".into(),
-                    raw_item: ItemHelpers::text_message("answer"),
-                }),
-            ];
-            for item in &items {
-                write_reasoning_item(p, item).unwrap();
-            }
+            write_response_items(
+                p,
+                &[json!({"type": "reasoning", "summary": [{"text": "plan"}]})],
+            )
+            .unwrap();
             p.text("answer").unwrap();
         });
         assert_eq!(
