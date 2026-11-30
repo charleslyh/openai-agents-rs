@@ -30,11 +30,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let spanish = Agent::new("spanish_agent")
         .instructions("You translate the user's message to Spanish")
-        .model(Arc::clone(&model));
+        .model(Arc::clone(&model))
+        .model_settings(common::model_settings());
 
     let french = Agent::new("french_agent")
         .instructions("You translate the user's message to French")
-        .model(Arc::clone(&model));
+        .model(Arc::clone(&model))
+        .model_settings(common::model_settings());
 
     let synthesizer = Agent::new("synthesizer_agent")
         .instructions(
@@ -44,6 +46,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
              You never translate on your own, you always use the provided tools.",
         )
         .model(Arc::clone(&model))
+        .model_settings(common::model_settings())
         // The synthesizer keeps control: each translator's output returns to it as a tool
         // result, and it writes the final answer itself -- no second agent is needed.
         .tools(vec![

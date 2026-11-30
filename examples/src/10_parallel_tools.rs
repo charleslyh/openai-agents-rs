@@ -33,6 +33,7 @@ async fn get_weather(city: String) -> String {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Weather")
         .model(common::model()?)
+        .model_settings(common::model_settings())
         .tools(vec![get_weather()]);
 
     let options = RunOptions::new()

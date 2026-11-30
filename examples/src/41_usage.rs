@@ -24,7 +24,8 @@ use opai_agents::{Agent, RunOptions, Runner};
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Assistant")
         .instructions("Answer briefly.")
-        .model(common::model()?);
+        .model(common::model()?)
+        .model_settings(common::model_settings());
 
     // Some APIs omit token counts unless asked, and the numbers below would stay at zero.
     let options = RunOptions::new().tune(|s| s.include_usage = Some(true));

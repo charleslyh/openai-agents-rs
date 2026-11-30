@@ -110,7 +110,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let trace = Trace::new();
     let agent = Agent::new("Assistant")
         .instructions("You help users draft short e-mails.")
-        .model(common::model()?);
+        .model(common::model()?)
+        .model_settings(common::model_settings());
 
     let options = RunOptions::new()
         .config(

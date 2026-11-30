@@ -46,6 +46,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Guarded")
         .instructions("Answer briefly.")
         .model(common::model()?)
+        .model_settings(common::model_settings())
         // A keyword check stands in for a classifier or small model.
         .input_guardrails(vec![input_guardrail(
             "no-jailbreak",

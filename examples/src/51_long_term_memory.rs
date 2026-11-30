@@ -88,6 +88,7 @@ async fn offloading() -> Result<(), Box<dyn std::error::Error>> {
             "When an old tool output was offloaded, use read_offloaded to read the part you need.",
         )
         .model(common::model()?)
+        .model_settings(common::model_settings())
         .capability(offload_capability(blobs, "chat-1"));
     let result = Runner::run(
         &agent,
@@ -117,7 +118,8 @@ async fn long_term_facts() -> Result<(), Box<dyn std::error::Error>> {
     // Conversation one: the user says something worth keeping. The save triggers extraction.
     let agent = Agent::new("Assistant")
         .instructions("Be helpful.")
-        .model(common::model()?);
+        .model(common::model()?)
+        .model_settings(common::model_settings());
     let first: Arc<dyn Session> =
         FactMemorySession::new(InMemorySession::shared("chat-1"), memory.clone()).shared();
     Runner::run(
@@ -138,7 +140,8 @@ async fn long_term_facts() -> Result<(), Box<dyn std::error::Error>> {
     let trace = Trace::new();
     let agent = Agent::new("Assistant")
         .instructions("Be helpful.")
-        .model(common::model()?);
+        .model(common::model()?)
+        .model_settings(common::model_settings());
     let second: Arc<dyn Session> = InMemorySession::shared("chat-2");
     let options = with_recall(second).hooks(trace.clone() as Arc<dyn RunHooks>);
     let result = Runner::run(&agent, "How do I read a file?", options).await?;

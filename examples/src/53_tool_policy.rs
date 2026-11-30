@@ -77,6 +77,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Support")
         .instructions("Call refund_order once for every refund requested, then summarize.")
         .model(common::model()?)
+        .model_settings(common::model_settings())
         .tools(vec![FunctionTool::from_typed(RefundTool)]);
 
     let input = "Refund order A-1001 for 500 cents, order A-1002 for 50000 cents, \

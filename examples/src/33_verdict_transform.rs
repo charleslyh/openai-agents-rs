@@ -67,6 +67,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Billing")
         .instructions("Repeat the card number back to the user.")
         .model(common::model()?)
+        .model_settings(common::model_settings())
         // Blocking (not parallel) is required: the rewrite must finish before the model call.
         .input_guardrails(vec![redactor()]);
 

@@ -108,7 +108,7 @@ fn settings() -> ModelSettings {
     ModelSettings {
         // 3 = retries after the first attempt, so a call is made at most 4 times.
         retry: Some(ModelRetrySettings::new(3, policy).with_backoff(backoff)),
-        ..Default::default()
+        ..common::model_settings()
     }
 }
 

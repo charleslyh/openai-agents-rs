@@ -63,12 +63,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let tutor = Agent::new("Tutor")
         .instructions("You are a maths tutor.")
         .model(model.clone())
+        .model_settings(common::model_settings())
         // The capability adds its tools and instructions on top of the agent's own.
         .capability(MathCapability);
 
     let cashier = Agent::new("Cashier")
         .instructions("You are a cashier.")
         .model(model)
+        .model_settings(common::model_settings())
         .capability(MathCapability);
 
     ask(&tutor, "What is 6 times 7?").await?;

@@ -163,6 +163,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Assistant")
         .instructions("Use the MCP tools to answer questions about cities and temperatures.")
         .model(model)
+        .model_settings(common::model_settings())
         // Tools are discovered at run start, so the server needs no per-tool wiring here.
         .mcp_servers(vec![Arc::clone(&server)]);
 

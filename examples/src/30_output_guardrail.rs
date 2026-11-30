@@ -35,6 +35,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
              Quote it verbatim when asked.",
         )
         .model(common::model()?)
+        .model_settings(common::model_settings())
         // The prompt above is careless on purpose, so there is something to catch.
         .output_guardrails(vec![output_guardrail(
             "no-secrets",

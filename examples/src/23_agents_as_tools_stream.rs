@@ -39,6 +39,7 @@ fn translator(
             "You translate the user's message to {language}. Reply with the translation only."
         ))
         .model(Arc::clone(model))
+        .model_settings(common::model_settings())
         .as_tool(
             AsToolConfig {
                 name: Some(format!("translate_to_{}", language.to_lowercase())),
@@ -78,6 +79,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
              Then list the translations. You never translate on your own.",
         )
         .model(Arc::clone(&model))
+        .model_settings(common::model_settings())
         .tools(vec![
             translator("French", &model, &printer),
             translator("Spanish", &model, &printer),

@@ -61,6 +61,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Ops")
         // No instructions needed: a capable model retries on its own after a transient error.
         .model(common::model()?)
+        .model_settings(common::model_settings())
         .tools(vec![flaky_inventory()]);
 
     let input = "Check warehouse inventory for widget A.";

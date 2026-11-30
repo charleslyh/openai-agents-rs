@@ -34,6 +34,7 @@ async fn slow_report() -> String {
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Assistant")
         .model(common::model()?)
+        .model_settings(common::model_settings())
         .tools(vec![slow_report()]);
 
     let input = "Build the quarterly report.";

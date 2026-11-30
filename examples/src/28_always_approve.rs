@@ -36,6 +36,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
              Do not skip either call. After both succeed, summarize briefly.",
         )
         .model(common::model()?)
+        .model_settings(common::model_settings())
         .tools(vec![pay()]);
 
     let input = "Please pay invoices A100 and B200.";

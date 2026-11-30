@@ -64,6 +64,7 @@ fn agent() -> Result<Agent, Box<dyn std::error::Error>> {
     Ok(Agent::new("Support")
         .instructions("Use order_status to answer where the customer's order is.")
         .model(common::model()?)
+        .model_settings(common::model_settings())
         .tools(vec![order_status_tool()]))
 }
 

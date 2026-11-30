@@ -46,6 +46,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Assistant")
         .instructions("Answer briefly. Use tenant_id for questions about the current tenant.")
         .model(common::model()?)
+        .model_settings(common::model_settings())
         .tools(vec![tool]);
 
     // Per run, so one agent serves every tenant.

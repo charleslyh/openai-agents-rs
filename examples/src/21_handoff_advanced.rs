@@ -43,12 +43,14 @@ async fn with_custom_tool_name() -> ExampleResult {
     let billing = Agent::new("Billing")
         .handoff_description("Handles billing and invoice questions.")
         .instructions("Answer billing questions briefly.")
-        .model(common::model()?);
+        .model(common::model()?)
+        .model_settings(common::model_settings());
 
     let trace = Trace::new();
     let triage = Agent::new("Triage")
         .instructions("Hand off billing questions.")
         .model(common::model()?)
+        .model_settings(common::model_settings())
         // KEYPOINT: `with_tool_name` replaces the generated `transfer_to_<agent>`.
         .handoffs(vec![handoff(billing).with_tool_name("escalate_to_billing")]);
 
@@ -73,7 +75,8 @@ async fn with_typed_arguments() -> ExampleResult {
     let refunds = Agent::new("Refunds")
         .handoff_description("Issues refunds.")
         .instructions("Issue the refund the customer asks for and confirm it briefly.")
-        .model(common::model()?);
+        .model(common::model()?)
+        .model_settings(common::model_settings());
 
     let captured = Arc::new(Mutex::new(Vec::<Value>::new()));
     let sink = Arc::clone(&captured);
@@ -97,6 +100,7 @@ async fn with_typed_arguments() -> ExampleResult {
     let triage = Agent::new("Triage")
         .instructions("Route the customer to Refunds by handing off, and say why.")
         .model(common::model()?)
+        .model_settings(common::model_settings())
         .handoffs(vec![to_refunds]);
 
     Runner::run(
@@ -126,7 +130,8 @@ async fn with_input_filter() -> ExampleResult {
     let refunds = Agent::new("Refunds")
         .handoff_description("Issues refunds.")
         .instructions("Issue the refund the customer asks for and confirm it briefly.")
-        .model(common::model()?);
+        .model(common::model()?)
+        .model_settings(common::model_settings());
 
     let trace = Trace::new();
     let to_refunds = handoff(refunds).with_input_filter(handoff_input_filter(|mut data| async move {
@@ -138,6 +143,7 @@ async fn with_input_filter() -> ExampleResult {
     let triage = Agent::new("Triage")
         .instructions("Route the customer to Refunds by handing off.")
         .model(common::model()?)
+        .model_settings(common::model_settings())
         .handoffs(vec![to_refunds]);
 
     Runner::run(
@@ -174,13 +180,15 @@ async fn with_dynamic_availability() -> ExampleResult {
         let legal = Agent::new("Legal")
             .handoff_description("Handles contracts and disputes.")
             .instructions("Answer questions about contracts and disputes briefly.")
-            .model(common::model()?);
+            .model(common::model()?)
+            .model_settings(common::model_settings());
         let to_legal = handoff(legal).with_is_enabled(ToolEnabled::dynamic(|ctx, _agent| async move {
             ctx.context::<Customer>().is_some_and(|c| c.plan == "enterprise")
         }));
         let triage = Agent::new("Triage")
             .instructions("Route contract questions to Legal by handing off.")
             .model(common::model()?)
+            .model_settings(common::model_settings())
             .handoffs(vec![to_legal]);
 
         let trace = Trace::new();

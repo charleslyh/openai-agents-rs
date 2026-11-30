@@ -73,6 +73,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Home")
         .instructions("Use the thermostat tool to do what the user asks, then confirm briefly.")
         .model(common::model()?)
+        .model_settings(common::model_settings())
         .tools(vec![set_thermostat()]);
 
     let input = "Warm the bedroom to 21 degrees until 22:30.";

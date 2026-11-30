@@ -88,6 +88,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         // Asks for an exact quote on purpose, to make a leak visible.
         .instructions("Use lookup_customer and quote the record exactly as the tool returned it.")
         .model(common::model()?)
+        .model_settings(common::model_settings())
         .tools(vec![lookup_customer()]);
 
     let input = "Look up the customer record for Alice and quote it exactly.";

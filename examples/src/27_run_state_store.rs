@@ -53,6 +53,7 @@ fn new_agent() -> Result<Agent, Box<dyn std::error::Error>> {
     Ok(Agent::new("Support")
         .instructions("Refund the order the customer names.")
         .model(common::model()?)
+        .model_settings(common::model_settings())
         .tools(vec![refund()]))
 }
 

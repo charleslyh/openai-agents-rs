@@ -42,6 +42,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Assistant")
         .instructions("Use the tools to do every step you are asked, even one you expect to fail, and report what happened. Be brief.")
         .model(common::model()?)
+        .model_settings(common::model_settings())
         .tools(vec![
             calculator(),
             clock(),

@@ -55,6 +55,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let director = Agent::new("director")
         .instructions("You are the 3D director. Use list_scenes to answer questions about scenes.")
         .model(Arc::clone(&model))
+        .model_settings(common::model_settings())
         .tools(vec![list_scenes]);
 
     // A sub-agent that must not reach the hub: its tool asks for it and finds nothing.
@@ -73,6 +74,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let researcher = Agent::new("researcher")
         .instructions("You research on your own. Call hub_status once and report what it says.")
         .model(Arc::clone(&model))
+        .model_settings(common::model_settings())
         .tools(vec![probe]);
 
     let desk = Agent::new("desk")
@@ -81,6 +83,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
              sandboxed_researcher to report on its hub access. Then summarize both answers.",
         )
         .model(model)
+        .model_settings(common::model_settings())
         .tools(vec![
             // Default: inherits the desk's context. The director's tool finds the `DeskHub`.
             director.as_tool(AsToolConfig {

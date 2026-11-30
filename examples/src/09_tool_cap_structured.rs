@@ -91,6 +91,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let agent = Agent::new("Support")
         .model(common::model()?)
+        .model_settings(common::model_settings())
         .tools(vec![refund]);
 
     let input = "Please refund order A-1001, the box arrived damaged.";

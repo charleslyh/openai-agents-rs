@@ -103,7 +103,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let router = registry.into_provider()?;
 
     // ---- One agent, three routes. ----
-    let agent = Agent::new("Assistant").instructions("Answer briefly.");
+    let agent = Agent::new("Assistant")
+        .instructions("Answer briefly.")
+        .model_settings(common::model_settings());
     for model in ["fast/any-model", "smart/any-model", "deepseek-chat"] {
         let options = RunOptions::new()
             .provider(Some(Arc::clone(&router)))

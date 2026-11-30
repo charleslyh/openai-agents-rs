@@ -115,6 +115,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
              Answer questions about weather and temperature using the available tools.",
         )
         .model(common::model()?)
+        .model_settings(common::model_settings())
         .tools(vec![get_weather(), get_temperature_tool()]);
 
     let input = "What is the weather and temperature in Oakland?";

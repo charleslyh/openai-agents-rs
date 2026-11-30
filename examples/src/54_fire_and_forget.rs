@@ -37,6 +37,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Weather")
         .instructions("Call `get_weather` for the city the user names.")
         .model(common::model()?)
+        .model_settings(common::model_settings())
         .tools(vec![get_weather()])
         .tool_use_behavior(ToolUseBehavior::StopOnFirstTool);
 

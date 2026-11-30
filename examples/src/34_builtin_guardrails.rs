@@ -34,6 +34,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Support")
         .instructions("You help with billing questions. Answer in one short sentence.")
         .model(common::model()?)
+        .model_settings(common::model_settings())
         .tools(vec![opai_agents::tools::calculator()])
         // `.input()` / `.output()` chooses which side of the model a guard watches.
         .input_guardrails(vec![

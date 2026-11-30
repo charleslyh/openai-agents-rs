@@ -66,6 +66,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
              Paris once more to double-check, and report both results.",
         )
         .model(common::model()?)
+        .model_settings(common::model_settings())
         .tools(vec![tool]);
 
     let input = "What is the weather in Paris?";

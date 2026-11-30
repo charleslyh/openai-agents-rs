@@ -44,6 +44,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Weather")
         .instructions("Always answer with the requested JSON object.")
         .model(common::model()?)
+        .model_settings(common::model_settings())
         // Without this the agent answers in free text.
         .output_type(Arc::new(AgentOutputSchema::of::<WeatherReport>()?));
 

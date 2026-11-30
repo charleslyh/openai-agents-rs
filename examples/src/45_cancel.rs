@@ -30,7 +30,8 @@ const STOP_AFTER_DELTAS: usize = 25;
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Storyteller")
         .instructions("You write short stories.")
-        .model(common::model()?);
+        .model(common::model()?)
+        .model_settings(common::model_settings());
 
     let input = "Write a 200 word story about a lighthouse.";
     print::user(input);

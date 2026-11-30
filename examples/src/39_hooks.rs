@@ -102,6 +102,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Assistant")
         .instructions("Answer briefly.")
         .model(common::model()?)
+        .model_settings(common::model_settings())
         .hooks(Arc::new(PrintAgentHooks));
 
     // Per run, so each call can carry its own (for example a request id).

@@ -24,7 +24,8 @@ use opai_agents::{retry_policies, Agent, ModelRetrySettings, RunOptions, Runner}
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Assistant")
         .instructions("Answer briefly.")
-        .model(common::model()?);
+        .model(common::model()?)
+        .model_settings(common::model_settings());
 
     // Settings belong to the run, so the same agent can run with different ones.
     let options = RunOptions::new()

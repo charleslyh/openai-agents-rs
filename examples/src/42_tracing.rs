@@ -81,6 +81,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Ops")
         .instructions("Use get_city_metrics for every city you are asked about.")
         .model(common::model()?)
+        .model_settings(common::model_settings())
         .tools(vec![get_city_metrics()]);
 
     // The workflow name groups runs of the same kind in a tracing UI.

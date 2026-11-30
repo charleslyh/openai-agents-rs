@@ -78,6 +78,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Weather")
         .instructions("Use get_weather and report the result. Relay any tool error to the user.")
         .model(common::model()?)
+        .model_settings(common::model_settings())
         .tools(vec![get_weather()]);
 
     // "Atlantis" is not in the list, so the guardrail rejects the call and the model has to

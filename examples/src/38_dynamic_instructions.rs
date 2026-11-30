@@ -39,6 +39,7 @@ struct User {
 fn support_agent(model: Arc<dyn Model>) -> Agent {
     Agent::new("Support")
         .model(model)
+        .model_settings(common::model_settings())
         .dynamic_instructions(|ctx, agent| {
             // Called with the run context and the agent; here it is the user passed to the run.
             let prompt = match ctx.context::<User>() {

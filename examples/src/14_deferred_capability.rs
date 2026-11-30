@@ -52,6 +52,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Analyst")
         .instructions("Answer questions about the shop's data.")
         .model(common::model()?)
+        .model_settings(common::model_settings())
         .capability(database());
 
     let input = "How many customers are there? Look at the database.";
