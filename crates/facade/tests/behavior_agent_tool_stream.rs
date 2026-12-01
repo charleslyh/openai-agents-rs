@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{
     handoff, Agent, AgentToolStreamEvent, AsToolConfig, FunctionTool, RunItem, RunOptions,
-    RunState, Runner, StreamEvent,
+    RunState, RunStatus, Runner, StreamEvent,
 };
 
 type Seen = Arc<Mutex<Vec<AgentToolStreamEvent>>>;
@@ -158,7 +158,7 @@ async fn nested_approval_bubbles_up_and_resumes_with_streaming() {
     let paused = Runner::run(&outer, "go", RunOptions::default())
         .await
         .expect("run");
-    assert!(paused.is_interrupted());
+    assert!(paused.status() == RunStatus::Interrupted);
     assert_eq!(paused.interruptions[0].tool_name, "secret");
     assert_eq!(paused.interruptions[0].agent_name, "helper");
     assert_eq!(ran.load(Ordering::SeqCst), 0);
@@ -231,8 +231,6 @@ async fn works_under_a_streamed_outer_run() {
 /// call, and is never an event of the outer stream, whose own terminal event is the outer run's.
 #[tokio::test]
 async fn the_nested_terminal_event_goes_to_the_handler_not_the_outer_stream() {
-    use opai_agents::RunEnd;
-
     let seen: Seen = Arc::default();
     let helper = Agent::new("helper").model(Arc::new(ScriptedModel::new([ModelStep::from(
         ItemHelpers::text_message("nested answer"),
@@ -249,7 +247,7 @@ async fn the_nested_terminal_event_goes_to_the_handler_not_the_outer_stream() {
 
     let nested = seen.lock().unwrap();
     let Some(AgentToolStreamEvent {
-        event: StreamEvent::RunCompleted(summary),
+        event: StreamEvent::RunCompleted(outcome),
         tool_call_id,
         ..
     }) = nested.last()
@@ -257,23 +255,28 @@ async fn the_nested_terminal_event_goes_to_the_handler_not_the_outer_stream() {
         panic!("the handler must end with the nested terminal event")
     };
     assert_eq!(tool_call_id, "outer-1");
-    assert_eq!(summary.last_agent_name, "helper");
-    assert!(matches!(
-        &summary.end,
-        RunEnd::Completed(output) if output.value == serde_json::json!("nested answer")
-    ));
+    let result = outcome.as_ref().as_ref().expect("the nested run completed");
+    assert_eq!(result.last_agent_name, "helper");
+    assert!(
+        result.status() == RunStatus::Completed
+            && result.final_output == serde_json::json!("nested answer")
+    );
 
     let terminal: Vec<_> = events
         .iter()
         .filter_map(|e| match e {
-            StreamEvent::RunCompleted(summary) => Some(summary),
+            StreamEvent::RunCompleted(outcome) => Some(outcome),
             _ => None,
         })
         .collect();
     assert_eq!(terminal.len(), 1, "the outer stream has its own, once");
-    assert_eq!(terminal[0].last_agent_name, "boss");
-    assert!(matches!(
-        &terminal[0].end,
-        RunEnd::Completed(output) if output.value == serde_json::json!("outer done")
-    ));
+    let outer_result = terminal[0]
+        .as_ref()
+        .as_ref()
+        .expect("the outer run completed");
+    assert_eq!(outer_result.last_agent_name, "boss");
+    assert!(
+        outer_result.status() == RunStatus::Completed
+            && outer_result.final_output == serde_json::json!("outer done")
+    );
 }

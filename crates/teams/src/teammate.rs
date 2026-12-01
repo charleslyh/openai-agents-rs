@@ -18,7 +18,9 @@ use std::sync::{Arc, PoisonError};
 
 use futures::FutureExt;
 use opai_agents_core::agent::Instructions;
-use opai_agents_core::{Agent, AgentsError, NeedsResolution, RunResult, RunState, Runner, Session};
+use opai_agents_core::{
+    Agent, AgentsError, NeedsResolution, RunResult, RunState, RunStatus, Runner, Session,
+};
 
 use crate::events::{HookDecision, TeamEvent};
 use crate::role::Role;
@@ -413,11 +415,11 @@ async fn work_on(
                     return false;
                 }
             };
-            if run.is_cancelled {
+            if run.status() == RunStatus::Cancelled {
                 shared.meter.add_tokens(run.usage.total_tokens);
                 return true;
             }
-            if !run.is_interrupted() {
+            if run.status() != RunStatus::Interrupted {
                 // The usage of a resumed run already includes what came before the pause.
                 shared.meter.add_tokens(run.usage.total_tokens);
                 break output_text(&run.final_output);

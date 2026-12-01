@@ -96,8 +96,9 @@ implements) for every server, OpenAI included. Choose Responses explicitly with 
 `set_default_openai_api(Responses)` or the `openai_responses/<model>` name prefix.
 Both APIs stream standard Responses wire events such as `response.output_text.delta` (D-011). The
 example harness reads `OPENAI_API` (`chat_completions` | `responses`) to override the choice.
-`RunResult::summary()` and the last event of every streamed run, `StreamEvent::RunCompleted`, carry the same `RunSummary`: how the run ended, the final
-output (and whether it came from the model's message or from tool results) and the token usage, so a
+`RunResult` (classified with `RunResult::status()`) and the last event of every streamed run,
+`StreamEvent::RunCompleted`, carry the same facts: how the run ended, the final output (and
+whether it came from the model's message or from tool results) and the token usage, so a
 reader of the event stream alone needs no handle (example `fire_and_forget`).
 
 To talk to a server that needs no key, or to route several servers by model prefix, use

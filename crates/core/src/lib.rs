@@ -27,7 +27,6 @@ pub mod retry;
 pub mod run;
 pub mod run_context;
 pub mod run_state;
-pub mod run_summary;
 pub mod runtime;
 pub mod select;
 pub mod stream_events;
@@ -100,7 +99,10 @@ pub use model_middleware::ModelMiddleware;
 pub use model_settings::{
     ModelSettings, Reasoning, ReasoningEffort, ReasoningSummary, ToolChoice, Truncation, Verbosity,
 };
-pub use result::{CancelMode, RunResult, RunResultStreaming, StreamingSnapshot};
+pub use result::{
+    CancelMode, ErrorKind, OutputOrigin, RunFailure, RunResult, RunResultStreaming, RunStatus,
+    StreamingSnapshot,
+};
 #[cfg(any(test, feature = "reducer-contract"))]
 pub mod reducer_contract;
 #[cfg(feature = "session-contract")]
@@ -133,7 +135,6 @@ pub use run_state::{
     ResolutionStore, RunState, StickyDecision, ToolResolution, RUN_STATE_SCHEMA_VERSION,
     SUPPORTED_RUN_STATE_SCHEMAS,
 };
-pub use run_summary::{ErrorKind, FinalOutput, OutputOrigin, RunEnd, RunFailure, RunSummary};
 pub use runtime::{Runtime, RuntimeBuilder};
 /// Re-exported so `#[function_tool]`-generated code does not require a direct dependency.
 pub use schemars;

@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 
 use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{
-    Agent, AgentsError, AsToolConfig, FunctionTool, RunOptions, Runner, ToolInterruptionItem,
-    ToolResolution,
+    Agent, AgentsError, AsToolConfig, FunctionTool, RunOptions, RunStatus, Runner,
+    ToolInterruptionItem, ToolResolution,
 };
 
 fn counting_tool(name: &str, counter: &Arc<AtomicUsize>) -> FunctionTool {
@@ -56,7 +56,7 @@ async fn approving_through_the_callback_runs_the_tool_and_finishes() {
     });
     let result = Runner::run(&agent, "ship it", options).await.expect("run");
 
-    assert!(!result.is_interrupted());
+    assert!(result.status() != RunStatus::Interrupted);
     assert_eq!(result.final_output_as_str(), Some("deployed"));
     assert_eq!(runs.load(Ordering::SeqCst), 1);
     let asked = asked.lock().unwrap();

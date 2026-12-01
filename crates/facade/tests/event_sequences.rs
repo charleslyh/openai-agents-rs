@@ -37,7 +37,13 @@ fn labels(events: &[StreamEvent]) -> Vec<String> {
                 RunItem::Message(_) => format!("{}:message", name.as_str()),
                 _ => name.as_str().to_string(),
             }),
-            StreamEvent::RunCompleted(summary) => Some(format!("done:{}", summary.end.name())),
+            StreamEvent::RunCompleted(outcome) => Some(format!(
+                "done:{}",
+                match outcome.as_ref() {
+                    Ok(result) => result.status().name(),
+                    Err(_) => "failed",
+                }
+            )),
             _ => Some("<unknown>".to_string()),
         })
         .collect()

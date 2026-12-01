@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{
-    Agent, AsToolConfig, FunctionTool, NeedsResolution, RunItem, RunOptions, RunState, Runner,
-    ToolResolution,
+    Agent, AsToolConfig, FunctionTool, NeedsResolution, RunItem, RunOptions, RunState, RunStatus,
+    Runner, ToolResolution,
 };
 use serde_json::{json, Value};
 
@@ -60,7 +60,7 @@ async fn provided_output_resumes_without_running_the_tool() {
     let paused = Runner::run(&agent, "go", RunOptions::default())
         .await
         .expect("run");
-    assert!(paused.is_interrupted());
+    assert!(paused.status() == RunStatus::Interrupted);
     assert_eq!(paused.interruptions.len(), 1);
     assert_eq!(paused.interruptions[0].call_id, "c1");
     assert_eq!(invokes.load(Ordering::SeqCst), 1, "the `now` call ran");

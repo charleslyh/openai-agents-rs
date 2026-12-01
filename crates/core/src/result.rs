@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
+use serde_json::Value;
 use tokio::sync::mpsc;
 
 use crate::agent::Agent;
@@ -14,22 +15,29 @@ use crate::model_settings::ModelSettings;
 use tokio_util::sync::CancellationToken;
 
 use crate::run_state::{ResolutionStore, RunState};
-use crate::run_summary::{FinalOutput, OutputOrigin, RunEnd, RunSummary};
 use crate::stream_events::StreamEvent;
 use crate::tool_guardrails::{ToolInputGuardrailResult, ToolOutputGuardrailResult};
 use crate::usage::Usage;
 
 /// Result of a completed or interrupted `Runner::run` (Python: `RunResult`).
+///
+/// A value of this type is a snapshot of the run at one point in time, not necessarily its last
+/// one: [`Self::status`] tells you which snapshot you are holding — a finished answer
+/// ([`RunStatus::Completed`]), a pause waiting on a human ([`RunStatus::Interrupted`]), or a
+/// cancellation ([`RunStatus::Cancelled`]) — and the rest of the fields are always populated with
+/// whatever the run had produced up to that point, regardless of which one it is.
 #[derive(Debug, Clone)]
 pub struct RunResult {
     /// Original input.
     pub input: InputLike,
-    /// New items generated during the run.
-    pub new_items: Vec<RunItem>,
-    /// Raw model responses.
-    pub raw_responses: Vec<ModelResponse>,
-    /// Final output (string or JSON value). `Null` when interrupted pending a resolution.
-    pub final_output: serde_json::Value,
+    /// New items generated during the run. `Arc`-wrapped so [`Self::to_state`] hands this list
+    /// to the resulting [`RunState`] by reference count instead of a deep copy.
+    pub new_items: Arc<Vec<RunItem>>,
+    /// Raw model responses. Same `Arc` sharing as [`Self::new_items`].
+    pub raw_responses: Arc<Vec<ModelResponse>>,
+    /// Final output (string or JSON value). `Null` unless [`Self::status`] is
+    /// [`RunStatus::Completed`].
+    pub final_output: Value,
     /// Last agent that ran (Python: `RunResult.last_agent`).
     pub last_agent: Arc<Agent>,
     /// Name of the last agent that ran.
@@ -38,7 +46,8 @@ pub struct RunResult {
     pub max_turns: Option<usize>,
     /// Aggregated usage across raw responses.
     pub usage: Usage,
-    /// Tool calls waiting for a resolution (Python: `interruptions`). Empty when the run finished.
+    /// Tool calls waiting for a resolution (Python: `interruptions`). Non-empty exactly when
+    /// [`Self::status`] is [`RunStatus::Interrupted`].
     pub interruptions: Vec<ToolInterruptionItem>,
     /// Results of the input guardrails that ran (Python: `input_guardrail_results`).
     pub input_guardrail_results: Vec<InputGuardrailResult>,
@@ -50,17 +59,16 @@ pub struct RunResult {
     pub tool_output_guardrail_results: Vec<ToolOutputGuardrailResult>,
     /// The `RunConfig.reasoning_item_id_policy` this run used, applied by [`Self::to_input_list`].
     pub reasoning_item_id_policy: Option<crate::items::ReasoningItemIdPolicy>,
-    /// The run was cancelled ([`RunOptions::cancellation_token`](crate::RunOptions::cancellation_token))
-    /// before it produced a final output. [`Self::final_output`] is `Null`; `new_items` holds
-    /// what the run produced up to then, including the outputs of tool calls that were already
-    /// running (calls that had not started carry a "cancelled" output instead).
-    pub is_cancelled: bool,
     /// Turns the run took.
     pub(crate) turns: usize,
     /// Where `final_output` came from.
     pub(crate) output_origin: OutputOrigin,
     /// The output guardrail whose transform replaced `final_output`, if one did.
     pub(crate) rewritten_by: Option<String>,
+    /// The run was cancelled ([`RunOptions::cancellation_token`](crate::RunOptions::cancellation_token))
+    /// before it produced a final output. Set only through [`Self::status`]; see
+    /// [`RunStatus::Cancelled`].
+    pub(crate) cancelled: bool,
     /// Internal snapshot used by [`Self::to_state`] when interrupted.
     pub(crate) interrupt_state: Option<InterruptSnapshot>,
 }
@@ -71,7 +79,7 @@ pub(crate) struct InterruptSnapshot {
     pub(crate) starting_agent_name: String,
     /// Fingerprint of the starting agent's graph at the pause (X-011).
     pub(crate) agent_graph: Option<String>,
-    pub(crate) current_input_items: Vec<ResponseInputItem>,
+    pub(crate) current_input_items: Arc<Vec<ResponseInputItem>>,
     pub(crate) turn: usize,
     pub(crate) previous_response_id: Option<String>,
     pub(crate) model_settings: ModelSettings,
@@ -88,12 +96,133 @@ pub(crate) struct InterruptSnapshot {
     pub loaded_capabilities: Vec<(String, String)>,
 }
 
+/// Which kind of snapshot a [`RunResult`] is (Rust-only; replaces the Python-style `is_interrupted`
+/// / `is_cancelled` pair with one classification).
+///
+/// There is no `Failed` variant here: a failed run never returns a [`RunResult`] at all — it is
+/// the `Err` side of `Runner::run`'s `Result`, or [`RunFailure`] as the `Err` side of a streamed
+/// run's terminal event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum RunStatus {
+    /// The run produced a final output ([`RunResult::final_output`]).
+    Completed,
+    /// The run paused for a tool resolution ([`RunResult::interruptions`]); resume with
+    /// [`RunResult::to_state`].
+    Interrupted,
+    /// The run was cancelled before it produced a final output.
+    Cancelled,
+}
+
+impl RunStatus {
+    /// Wire name: `completed`, `interrupted` or `cancelled`.
+    pub fn name(&self) -> &'static str {
+        match self {
+            Self::Completed => "completed",
+            Self::Interrupted => "interrupted",
+            Self::Cancelled => "cancelled",
+        }
+    }
+}
+
+/// Where the final output of a run came from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum OutputOrigin {
+    /// A message the model wrote; it was streamed as a `message_output_created` event.
+    Message,
+    /// Tool results became the answer without another model call (`tool_use_behavior`). No
+    /// message event carries it.
+    ToolResults {
+        /// The calls whose results were used, as in the `tool_output` events already sent. Empty
+        /// when the behavior computed the output without naming a call.
+        call_ids: Vec<String>,
+    },
+}
+
+/// Why a streamed run ended without a [`RunResult`] (Rust-only): the background task failed, or
+/// [`RunResultStreaming::cancel`] with [`CancelMode::Immediate`] tore it down before it could
+/// produce one. The `Err` side of a streamed run's terminal event.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub struct RunFailure {
+    /// The class of the error.
+    pub kind: ErrorKind,
+    /// The error's message.
+    pub message: String,
+    /// Usage aggregated over every model call before the run stopped.
+    pub usage: Usage,
+    /// Turns the run took before it stopped.
+    pub turns: usize,
+    /// Name of the agent that was running when the run stopped.
+    pub last_agent_name: String,
+    /// Id of the last model response, when the provider sent one.
+    pub last_response_id: Option<String>,
+}
+
+/// The class of a run's error.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ErrorKind {
+    /// The turn limit was exceeded.
+    MaxTurns,
+    /// An input, output or tool guardrail halted the run.
+    Guardrail,
+    /// [`RunResultStreaming::cancel`] with [`CancelMode::Immediate`] tore the run down before it
+    /// could produce a [`RunResult`] (Rust-only: a cooperative cancel, as in
+    /// [`RunOptions::cancellation_token`](crate::RunOptions::cancellation_token), still produces
+    /// one — see [`RunStatus::Cancelled`] — this variant is only for the immediate, out-of-task
+    /// teardown that cannot).
+    Cancelled,
+    /// Any other error.
+    Other,
+}
+
+impl From<&AgentsError> for ErrorKind {
+    fn from(error: &AgentsError) -> Self {
+        match error {
+            AgentsError::MaxTurns(_) => Self::MaxTurns,
+            AgentsError::InputGuardrailTripwire(_)
+            | AgentsError::OutputGuardrailTripwire(_)
+            | AgentsError::ToolInputGuardrailTripwire(_)
+            | AgentsError::ToolOutputGuardrailTripwire(_) => Self::Guardrail,
+            _ => Self::Other,
+        }
+    }
+}
+
 impl RunResult {
     /// The last agent that ran (Python: `RunResult.last_agent`).
     ///
     /// After a handoff this is the agent the run was handed off to, not the starting agent.
     pub fn last_agent(&self) -> &Agent {
         self.last_agent.as_ref()
+    }
+
+    /// Classify this snapshot: completed, interrupted or cancelled.
+    pub fn status(&self) -> RunStatus {
+        if self.cancelled {
+            RunStatus::Cancelled
+        } else if !self.interruptions.is_empty() {
+            RunStatus::Interrupted
+        } else {
+            RunStatus::Completed
+        }
+    }
+
+    /// Turns the run took so far.
+    pub fn turns(&self) -> usize {
+        self.turns
+    }
+
+    /// Where [`Self::final_output`] came from.
+    pub fn output_origin(&self) -> &OutputOrigin {
+        &self.output_origin
+    }
+
+    /// The output guardrail whose transform replaced [`Self::final_output`], if one did.
+    pub fn rewritten_by(&self) -> Option<&str> {
+        self.rewritten_by.as_deref()
     }
 
     /// Parse the final output into a concrete type (Python: `final_output` is already typed
@@ -105,39 +234,6 @@ impl RunResult {
                 std::any::type_name::<T>()
             ))
         })
-    }
-
-    /// Whether the run paused with tool calls waiting for a resolution.
-    pub fn is_interrupted(&self) -> bool {
-        !self.interruptions.is_empty()
-    }
-
-    /// How the run ended and what it cost: the same [`RunSummary`] a streamed run sends as its
-    /// last event.
-    ///
-    /// A returned result is [`RunEnd::Completed`], [`RunEnd::Interrupted`] or
-    /// [`RunEnd::Cancelled`]; a failed run returns its error instead, so never [`RunEnd::Failed`].
-    pub fn summary(&self) -> RunSummary {
-        let end = if self.is_interrupted() {
-            RunEnd::Interrupted {
-                interruptions: self.interruptions.clone(),
-            }
-        } else if self.is_cancelled {
-            RunEnd::Cancelled
-        } else {
-            RunEnd::Completed(FinalOutput {
-                value: self.final_output.clone(),
-                origin: self.output_origin.clone(),
-                rewritten_by: self.rewritten_by.clone(),
-            })
-        };
-        RunSummary {
-            end,
-            usage: self.usage.clone(),
-            last_agent_name: self.last_agent_name.clone(),
-            turns: self.turns,
-            last_response_id: self.last_response_id().map(str::to_owned),
-        }
     }
 
     /// Convenience: last response id.
@@ -152,7 +248,7 @@ impl RunResult {
     /// Skips [`RunItem::ToolInterruption`] entries (they are not model inputs).
     pub fn to_input_list(&self) -> Vec<ResponseInputItem> {
         let mut items = ItemHelpers::input_to_new_input_list(&self.input);
-        for item in &self.new_items {
+        for item in self.new_items.iter() {
             if item.is_model_input() {
                 items.push(crate::items::apply_reasoning_item_id_policy(
                     item.raw_item(),
@@ -185,6 +281,9 @@ impl RunResult {
             starting_agent_name: snap.starting_agent_name.clone(),
             agent_graph: snap.agent_graph.clone(),
             current_agent_name: self.last_agent_name.clone(),
+            // `current_input_items`/`generated_items`/`raw_responses` are `Arc`-wrapped on both
+            // sides, so these three `.clone()` calls are reference-count bumps, not deep copies
+            // of the conversation so far.
             current_input_items: snap.current_input_items.clone(),
             generated_items: self.new_items.clone(),
             raw_responses: self.raw_responses.clone(),
@@ -217,7 +316,7 @@ pub struct StreamingSnapshot {
     /// Whether the run finished.
     pub is_complete: bool,
     /// Final output once complete.
-    pub final_output: Option<serde_json::Value>,
+    pub final_output: Option<Value>,
     /// Items accumulated so far.
     pub new_items: Vec<RunItem>,
     /// Raw responses accumulated so far.
@@ -237,13 +336,16 @@ pub struct StreamingSnapshot {
 }
 
 impl StreamingSnapshot {
-    /// The [`RunSummary`] of what the snapshot holds now, ending the run as `end`.
-    pub(crate) fn summary(&self, end: RunEnd) -> RunSummary {
-        RunSummary {
-            end,
+    /// A [`RunFailure`] from what the snapshot holds now, for a run that stopped without
+    /// producing a [`RunResult`] (the background task failed, or an immediate cancel tore it
+    /// down).
+    pub(crate) fn to_failure(&self, kind: ErrorKind, message: impl Into<String>) -> RunFailure {
+        RunFailure {
+            kind,
+            message: message.into(),
             usage: self.usage.clone(),
-            last_agent_name: self.current_agent_name.clone(),
             turns: self.current_turn,
+            last_agent_name: self.current_agent_name.clone(),
             last_response_id: self
                 .raw_responses
                 .last()
@@ -273,7 +375,7 @@ pub struct RunResultStreaming {
     cancellation: Option<CancellationToken>,
     cancel_on_drop: bool,
     /// The `RunCompleted` of an immediate cancel: the run's task is gone, so the handle yields it.
-    pending_terminal: Option<RunSummary>,
+    pending_terminal: Option<Result<RunResult, RunFailure>>,
 }
 
 impl RunResultStreaming {
@@ -322,6 +424,12 @@ impl RunResultStreaming {
     /// current turn finish and stops before the next one; keep consuming events until the stream
     /// ends. Either way the run reports no `final_output` and [`is_cancelled`](Self::is_cancelled)
     /// becomes true. Cancelling a finished run has no effect.
+    ///
+    /// An `Immediate` cancel tears the background task down from outside it, so there is no
+    /// [`RunResult`] to hand back: the terminal event carries [`RunFailure`] with
+    /// [`ErrorKind::Cancelled`] instead (Rust-only; Python has no immediate-cancel case to
+    /// classify). `AfterTurn` lets the task finish normally and still produces a real
+    /// [`RunResult`] with [`RunStatus::Cancelled`].
     pub fn cancel(&mut self, mode: CancelMode) {
         let mut snap = self
             .snapshot
@@ -336,7 +444,8 @@ impl RunResultStreaming {
                 snap.is_cancelled = true;
                 snap.is_complete = true;
                 snap.final_output = None;
-                self.pending_terminal = Some(snap.summary(RunEnd::Cancelled));
+                let failure = snap.to_failure(ErrorKind::Cancelled, "the run was cancelled");
+                self.pending_terminal = Some(Err(failure));
                 drop(snap);
                 // Aborting the task below drops everything it holds, but a tool that handed work
                 // to another task, or a nested run, learns of the cancel from the token.
@@ -378,7 +487,7 @@ impl RunResultStreaming {
     }
 
     /// Final output once available.
-    pub fn final_output(&self) -> Option<serde_json::Value> {
+    pub fn final_output(&self) -> Option<Value> {
         self.snapshot
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -425,7 +534,7 @@ impl RunResultStreaming {
             None => self
                 .pending_terminal
                 .take()
-                .map(|summary| Ok(StreamEvent::RunCompleted(Box::new(summary)))),
+                .map(|outcome| Ok(StreamEvent::RunCompleted(Box::new(outcome)))),
         }
     }
 

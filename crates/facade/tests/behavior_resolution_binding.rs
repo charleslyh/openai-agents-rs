@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
 use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
-use opai_agents::{Agent, FunctionTool, RunOptions, RunState, Runner};
+use opai_agents::{Agent, FunctionTool, RunOptions, RunState, RunStatus, Runner};
 use serde_json::Value;
 
 fn deploy_tool(runs: &Arc<AtomicUsize>) -> FunctionTool {
@@ -72,7 +72,7 @@ async fn paused_and_approved(runs: &Arc<AtomicUsize>) -> (Agent, Value) {
     let result = Runner::run(&agent, "ship", RunOptions::new())
         .await
         .expect("run");
-    assert!(result.is_interrupted());
+    assert!(result.status() == RunStatus::Interrupted);
     let mut state = result.to_state().expect("state");
     state.approve(&result.interruptions[0], false);
     let json = state.to_json();
@@ -109,7 +109,7 @@ async fn edited_arguments_pause_again_instead_of_running() {
         .await
         .expect("resume");
     assert!(
-        result.is_interrupted(),
+        result.status() == RunStatus::Interrupted,
         "the edited call needs a new decision"
     );
     assert_eq!(result.interruptions[0].arguments, r#"{"env":"prod"}"#);

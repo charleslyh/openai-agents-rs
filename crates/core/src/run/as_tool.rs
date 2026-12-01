@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use crate::agent::Agent;
 use crate::error::AgentsError;
 use crate::extensions::ContextValue;
-use crate::result::RunResultStreaming;
+use crate::result::{RunResultStreaming, RunStatus};
 use crate::stream_events::StreamEvent;
 use crate::tool::{FunctionTool, ToolOutput};
 
@@ -226,7 +226,7 @@ fn build_agent_as_tool(agent: &Agent, config: AsToolConfig) -> FunctionTool {
                     super::run_shared(nested_agent, input_text.into(), opts).await?
                 };
 
-                if result.is_interrupted() {
+                if result.status() == RunStatus::Interrupted {
                     let nested_state = result.to_state()?;
                     return Ok(ToolOutput::interrupted(
                         result.interruptions.clone(),

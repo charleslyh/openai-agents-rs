@@ -12,9 +12,8 @@ use crate::guardrail::{
 };
 use crate::items::{InputLike, ModelResponse, RunItem, ToolInterruptionItem};
 use crate::lifecycle::RunHooks;
-use crate::result::{InterruptSnapshot, RunResult};
+use crate::result::{InterruptSnapshot, OutputOrigin, RunResult};
 use crate::run_context::RunContextWrapper;
-use crate::run_summary::OutputOrigin;
 use crate::usage::Usage;
 
 use super::config::{resolve_blocked_message, RunConfig};
@@ -168,8 +167,11 @@ pub(crate) fn finished_result(
     } = record;
     RunResult {
         input,
-        new_items,
-        raw_responses,
+        // Wrapped once here, where the loop hands off its accumulated `Vec`s; every later copy
+        // of this `RunResult` (`to_state`, a streamed run's terminal event) is a reference-count
+        // bump, not a deep copy.
+        new_items: Arc::new(new_items),
+        raw_responses: Arc::new(raw_responses),
         final_output,
         last_agent_name: last_agent.name.clone(),
         last_agent,
@@ -182,7 +184,7 @@ pub(crate) fn finished_result(
         tool_input_guardrail_results: Vec::new(),
         tool_output_guardrail_results: Vec::new(),
         reasoning_item_id_policy: None,
-        is_cancelled: false,
+        cancelled: false,
         output_origin: OutputOrigin::Message,
         rewritten_by: None,
         interrupt_state: None,
@@ -205,8 +207,8 @@ pub(crate) fn interrupted_result(
     } = record;
     RunResult {
         input,
-        new_items,
-        raw_responses,
+        new_items: Arc::new(new_items),
+        raw_responses: Arc::new(raw_responses),
         final_output: Value::Null,
         last_agent_name: last_agent.name.clone(),
         last_agent,
@@ -219,7 +221,7 @@ pub(crate) fn interrupted_result(
         tool_input_guardrail_results: Vec::new(),
         tool_output_guardrail_results: Vec::new(),
         reasoning_item_id_policy: None,
-        is_cancelled: false,
+        cancelled: false,
         output_origin: OutputOrigin::Message,
         rewritten_by: None,
         interrupt_state: Some(interrupt_state),

@@ -21,10 +21,9 @@ use crate::items::{
     ModelResponse, ResponseInputItem, RunItem,
 };
 use crate::model::{CallModelData, Model, ModelInput, ModelInputData, ModelRequest, ModelTracing};
-use crate::result::{InterruptSnapshot, RunResult, StreamingSnapshot};
+use crate::result::{InterruptSnapshot, OutputOrigin, RunResult, StreamingSnapshot};
 use crate::run_context::RunContextWrapper;
 use crate::run_state::{ResolutionStore, RunState};
-use crate::run_summary::OutputOrigin;
 use crate::stream_events::StreamEvent;
 use crate::tracing::{agent_span, generation_span, task_span, turn_span, SpanGuard, TracingConfig};
 use crate::usage::Usage;
@@ -117,7 +116,11 @@ impl Progress {
                 let state = *state;
                 let current_agent =
                     resolve_agent_by_name(&starting_agent, &state.current_agent_name)?;
-                let mut generated_items = state.generated_items;
+                // `Arc::try_unwrap` is the cheap path (this state has no other owner, the common
+                // case); the fallback only clones when something else still holds the `Arc`
+                // (e.g. a caller kept the `RunState` it just resumed from).
+                let mut generated_items =
+                    Arc::try_unwrap(state.generated_items).unwrap_or_else(|arc| (*arc).clone());
                 // Drop prior ToolInterruption placeholders; resume will re-create if still pending.
                 generated_items.retain(|i| !matches!(i, RunItem::ToolInterruption(_)));
                 context.set_usage(state.usage.clone());
@@ -126,9 +129,11 @@ impl Progress {
                     current_agent,
                     original_input_len: ItemHelpers::input_to_new_input_list(&state.input).len(),
                     input: state.input,
-                    current_input_items: state.current_input_items,
+                    current_input_items: Arc::try_unwrap(state.current_input_items)
+                        .unwrap_or_else(|arc| (*arc).clone()),
                     generated_items,
-                    raw_responses: state.raw_responses,
+                    raw_responses: Arc::try_unwrap(state.raw_responses)
+                        .unwrap_or_else(|arc| (*arc).clone()),
                     usage: state.usage,
                     previous_response_id: state.previous_response_id.or(previous_response_id),
                     // The loop increments the counter before the first turn.
@@ -615,7 +620,7 @@ impl<'a> TurnLoop<'a> {
         }
         let record = self.take_record();
         let mut result = finished_result(record, Value::Null, Arc::clone(&self.current_agent));
-        result.is_cancelled = true;
+        result.cancelled = true;
         result.input_guardrail_results = std::mem::take(&mut self.input_guardrail_results);
         Ok(result)
     }
@@ -637,7 +642,7 @@ impl<'a> TurnLoop<'a> {
         let snapshot = InterruptSnapshot {
             starting_agent_name: self.starting_agent.name.clone(),
             agent_graph: Some(agent_graph_fingerprint(&self.starting_agent)),
-            current_input_items: std::mem::take(&mut self.current_input_items),
+            current_input_items: Arc::new(std::mem::take(&mut self.current_input_items)),
             turn: self.turn,
             previous_response_id: self.previous_response_id.take(),
             model_settings,

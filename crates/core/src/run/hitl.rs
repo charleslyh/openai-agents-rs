@@ -15,7 +15,7 @@ use std::sync::Arc;
 use crate::agent::Agent;
 use crate::error::AgentsError;
 use crate::items::ToolInterruptionItem;
-use crate::result::RunResult;
+use crate::result::{RunResult, RunStatus};
 use crate::run_state::ToolResolution;
 
 use super::agent_loop::{run_loop, LoopStart};
@@ -58,7 +58,7 @@ impl std::fmt::Debug for ToolResolver {
 fn cancelled_while_paused(mut result: RunResult) -> RunResult {
     result.interruptions.clear();
     result.interrupt_state = None;
-    result.is_cancelled = true;
+    result.cancelled = true;
     result
 }
 
@@ -74,7 +74,7 @@ pub(super) async fn run_resolving(
     };
     let mut result = run_loop(Arc::clone(&agent), start, options.clone(), None, None).await?;
     let token = options.cancellation.clone().unwrap_or_default();
-    while result.is_interrupted() {
+    while result.status() == RunStatus::Interrupted {
         let mut state = result.to_state()?;
         for item in &result.interruptions {
             tracing::debug!(

@@ -6,6 +6,7 @@
 //! Schema id: `openai-agents-rs/4` (not the Python 1.18 wire format — see D-012).
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 mod codec;
 mod resolutions;
@@ -64,11 +65,16 @@ pub struct RunState {
     /// Agent active when paused.
     pub current_agent_name: String,
     /// Conversation items already sent / to send on the next model turn.
-    pub current_input_items: Vec<ResponseInputItem>,
-    /// Items generated so far (includes pending [`ToolInterruptionItem`]s).
-    pub generated_items: Vec<RunItem>,
-    /// Raw model responses so far.
-    pub raw_responses: Vec<ModelResponse>,
+    ///
+    /// `Arc`-wrapped so a [`RunResult`](crate::result::RunResult) that already holds one of
+    /// these lists (via [`RunResult::to_state`](crate::result::RunResult::to_state)) hands it
+    /// over by reference count instead of a deep copy.
+    pub current_input_items: Arc<Vec<ResponseInputItem>>,
+    /// Items generated so far (includes pending [`ToolInterruptionItem`]s). Same `Arc` sharing
+    /// as [`Self::current_input_items`].
+    pub generated_items: Arc<Vec<RunItem>>,
+    /// Raw model responses so far. Same `Arc` sharing as [`Self::current_input_items`].
+    pub raw_responses: Arc<Vec<ModelResponse>>,
     /// Aggregated usage.
     pub usage: Usage,
     /// Max turns for the run; `None` disables the limit (Python: `RunOptions.max_turns = None`).
@@ -320,31 +326,37 @@ impl RunState {
                 .and_then(|v| v.as_str())
                 .unwrap_or(saved_start)
                 .to_string(),
-            current_input_items: value
-                .get("current_input_items")
-                .and_then(|v| v.as_array())
-                .cloned()
-                .unwrap_or_default(),
-            generated_items: value
-                .get("generated_items")
-                .and_then(|v| v.as_array())
-                .map(|arr| {
-                    arr.iter()
-                        .map(deserialize_run_item)
-                        .collect::<Result<Vec<_>, _>>()
-                })
-                .transpose()?
-                .unwrap_or_default(),
-            raw_responses: value
-                .get("raw_responses")
-                .and_then(|v| v.as_array())
-                .map(|arr| {
-                    arr.iter()
-                        .map(deserialize_model_response)
-                        .collect::<Result<Vec<_>, _>>()
-                })
-                .transpose()?
-                .unwrap_or_default(),
+            current_input_items: Arc::new(
+                value
+                    .get("current_input_items")
+                    .and_then(|v| v.as_array())
+                    .cloned()
+                    .unwrap_or_default(),
+            ),
+            generated_items: Arc::new(
+                value
+                    .get("generated_items")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .map(deserialize_run_item)
+                            .collect::<Result<Vec<_>, _>>()
+                    })
+                    .transpose()?
+                    .unwrap_or_default(),
+            ),
+            raw_responses: Arc::new(
+                value
+                    .get("raw_responses")
+                    .and_then(|v| v.as_array())
+                    .map(|arr| {
+                        arr.iter()
+                            .map(deserialize_model_response)
+                            .collect::<Result<Vec<_>, _>>()
+                    })
+                    .transpose()?
+                    .unwrap_or_default(),
+            ),
             usage: serde_json::from_value(value.get("usage").cloned().unwrap_or(json!({})))
                 .unwrap_or_default(),
             // `None` (schema `/3`) disables the limit; a schema `/2` payload always carries a

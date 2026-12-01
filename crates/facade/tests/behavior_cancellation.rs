@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{
-    Agent, CancellationToken, FunctionTool, RunConfig, RunItem, RunOptions, Runner,
+    Agent, CancellationToken, FunctionTool, RunConfig, RunItem, RunOptions, RunStatus, Runner,
     ToolExecutionConfig,
 };
 use serde_json::{json, Value};
@@ -39,7 +39,7 @@ async fn a_token_cancelled_before_the_run_ends_it_without_calling_the_model() {
         .await
         .expect("a cancelled run is not an error");
 
-    assert!(result.is_cancelled);
+    assert!(result.status() == RunStatus::Cancelled);
     assert_eq!(result.final_output, Value::Null);
     assert_eq!(model.calls().len(), 0);
 }
@@ -69,7 +69,7 @@ async fn cancelling_during_a_model_call_drops_the_call() {
     .expect("a cancelled run is not an error");
     canceller.await.unwrap();
 
-    assert!(result.is_cancelled);
+    assert!(result.status() == RunStatus::Cancelled);
 }
 
 #[tokio::test]
@@ -106,7 +106,7 @@ async fn a_running_tool_finishes_and_its_output_is_recorded() {
         .expect("a cancelled run is not an error");
     canceller.await.unwrap();
 
-    assert!(result.is_cancelled);
+    assert!(result.status() == RunStatus::Cancelled);
     assert!(saw_cancel.load(Ordering::SeqCst));
     assert_eq!(output_texts(&result.new_items), vec!["partial result"]);
     // The turn after the tool never started.
@@ -147,7 +147,7 @@ async fn calls_that_never_started_get_a_cancelled_output() {
         .await
         .expect("a cancelled run is not an error");
 
-    assert!(result.is_cancelled);
+    assert!(result.status() == RunStatus::Cancelled);
     assert_eq!(started.load(Ordering::SeqCst), 1);
     let texts = output_texts(&result.new_items);
     assert_eq!(texts.len(), 2, "every call has an output: {texts:?}");
@@ -166,7 +166,7 @@ async fn a_run_without_a_token_is_not_cancelled() {
         .await
         .unwrap();
 
-    assert!(!result.is_cancelled);
+    assert!(result.status() != RunStatus::Cancelled);
     assert_eq!(result.final_output_as_str(), Some("done"));
 }
 
@@ -214,7 +214,7 @@ async fn cancelling_while_a_resolver_waits_releases_what_it_holds() {
         .expect("a cancel must end the wait for an answer")
         .expect("a cancelled run is not an error");
 
-    assert!(result.is_cancelled);
+    assert!(result.status() == RunStatus::Cancelled);
     assert!(result.interruptions.is_empty());
     assert!(
         released.load(Ordering::SeqCst),

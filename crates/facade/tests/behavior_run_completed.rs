@@ -9,10 +9,10 @@ use std::time::Duration;
 use async_trait::async_trait;
 use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{
-    handoff, output_guardrail, Agent, AgentsError, CancelMode, ErrorKind, FinalOutput,
-    FunctionTool, GuardrailFunctionOutput, Handoff, Model, ModelError, ModelRequest, ModelResponse,
-    OutputGuardrail, OutputOrigin, RunEnd, RunOptions, RunSummary, Runner, StreamEvent,
-    ToolUseBehavior, ToolsToFinalOutputResult,
+    handoff, output_guardrail, Agent, AgentsError, CancelMode, ErrorKind, FunctionTool,
+    GuardrailFunctionOutput, Handoff, Model, ModelError, ModelRequest, ModelResponse,
+    OutputGuardrail, OutputOrigin, RunFailure, RunOptions, RunResult, RunStatus, Runner,
+    StreamEvent, ToolUseBehavior, ToolsToFinalOutputResult,
 };
 use serde_json::json;
 
@@ -24,16 +24,19 @@ struct Sent {
 }
 
 impl Sent {
-    fn summary(&self) -> &RunSummary {
+    /// The terminal event's payload: `Ok` for a run that produced a `RunResult` (completed,
+    /// interrupted or cooperatively cancelled), `Err` for one that could not (a background
+    /// failure, or an immediate cancel that tore the task down from outside).
+    fn outcome(&self) -> &Result<RunResult, RunFailure> {
         match self.events.last() {
-            Some(StreamEvent::RunCompleted(summary)) => summary,
+            Some(StreamEvent::RunCompleted(outcome)) => outcome,
             other => panic!("the last event must be RunCompleted, got {other:?}"),
         }
     }
 
-    fn completed(&self) -> &FinalOutput {
-        match &self.summary().end {
-            RunEnd::Completed(output) => output,
+    fn completed(&self) -> &RunResult {
+        match self.outcome() {
+            Ok(result) if result.status() == RunStatus::Completed => result,
             other => panic!("expected a completed run, got {other:?}"),
         }
     }
@@ -87,16 +90,16 @@ fn call_then_text(name: &str) -> Arc<ScriptedModel> {
 async fn a_model_answer_completes_with_the_message_as_its_origin() {
     let sent = run(Agent::new("a").model(text("hello"))).await;
 
-    let output = sent.completed();
-    assert_eq!(output.value, json!("hello"));
-    assert_eq!(output.origin, OutputOrigin::Message);
-    assert_eq!(output.rewritten_by, None);
+    let result = sent.completed();
+    assert_eq!(result.final_output, json!("hello"));
+    assert_eq!(*result.output_origin(), OutputOrigin::Message);
+    assert_eq!(result.rewritten_by(), None);
     assert_eq!(sent.terminal_events(), 1);
     assert!(sent.errors.is_empty());
-    assert_eq!(sent.summary().end.name(), "completed");
+    assert_eq!(result.status().name(), "completed");
 }
 
-/// A returned run and a streamed run of the same script are described by the same `RunSummary`.
+/// A returned run and a streamed run of the same script report the same facts.
 #[tokio::test]
 async fn a_returned_result_summarises_itself_like_the_stream_does() {
     let make = || {
@@ -107,23 +110,20 @@ async fn a_returned_result_summarises_itself_like_the_stream_does() {
     };
     let returned = Runner::run(&make(), "go", RunOptions::default())
         .await
-        .unwrap()
-        .summary();
-    let streamed = run(make()).await;
-    let streamed = streamed.summary();
+        .unwrap();
+    let sent = run(make()).await;
+    let streamed = sent.completed();
 
-    assert_eq!(returned.end.name(), streamed.end.name());
-    assert_eq!(returned.turns, streamed.turns);
+    assert_eq!(returned.status().name(), streamed.status().name());
+    assert_eq!(returned.turns(), streamed.turns());
     assert_eq!(returned.last_agent_name, streamed.last_agent_name);
     assert_eq!(returned.usage.requests, streamed.usage.requests);
-    match (&returned.end, &streamed.end) {
-        (RunEnd::Completed(a), RunEnd::Completed(b)) => {
-            assert_eq!(a.value, b.value);
-            assert!(matches!(a.origin, OutputOrigin::ToolResults { .. }));
-            assert_eq!(a.origin, b.origin);
-        }
-        other => panic!("expected both completed, got {other:?}"),
-    }
+    assert_eq!(returned.final_output, streamed.final_output);
+    assert!(matches!(
+        returned.output_origin(),
+        OutputOrigin::ToolResults { .. }
+    ));
+    assert_eq!(returned.output_origin(), streamed.output_origin());
 }
 
 #[tokio::test]
@@ -134,17 +134,18 @@ async fn the_summary_carries_usage_the_agent_the_turns_and_the_response_id() {
     let mut streamed = Runner::run_streamed(agent, "go", RunOptions::default());
     let sent = drain(&mut streamed).await;
 
-    let summary = sent.summary();
-    assert_eq!(summary.last_agent_name, "a");
+    let result = sent.completed();
+    assert_eq!(result.last_agent_name, "a");
     assert_eq!(
-        summary.turns, 2,
+        result.turns(),
+        2,
         "one turn for the call, one for the answer"
     );
     let snapshot = streamed.snapshot.lock().unwrap();
-    assert_eq!(summary.usage.requests, snapshot.usage.requests);
-    assert_eq!(summary.usage.requests, 2);
+    assert_eq!(result.usage.requests, snapshot.usage.requests);
+    assert_eq!(result.usage.requests, 2);
     assert_eq!(
-        summary.last_response_id,
+        result.last_response_id().map(str::to_string),
         snapshot
             .raw_responses
             .last()
@@ -161,9 +162,9 @@ async fn stopping_on_the_first_tool_names_the_call_whose_result_is_the_answer() 
     let sent = run(agent).await;
 
     let output = sent.completed();
-    assert_eq!(output.value, json!("ok"));
+    assert_eq!(output.final_output, json!("ok"));
     assert_eq!(
-        output.origin,
+        *output.output_origin(),
         OutputOrigin::ToolResults {
             call_ids: vec!["c1".to_string()]
         }
@@ -196,9 +197,9 @@ async fn stopping_at_a_named_tool_names_that_tools_call() {
     let sent = run(agent).await;
 
     let output = sent.completed();
-    assert_eq!(output.value, json!("42"));
+    assert_eq!(output.final_output, json!("42"));
     assert_eq!(
-        output.origin,
+        *output.output_origin(),
         OutputOrigin::ToolResults {
             call_ids: vec!["c2".to_string()]
         }
@@ -217,9 +218,9 @@ async fn a_custom_behavior_computes_the_answer_and_names_no_call() {
 
     let output = sent.completed();
     // Without an `output_type` a tool-made output is text, as in the baseline.
-    assert_eq!(output.value, json!(r#"{"summary":"computed"}"#));
+    assert_eq!(output.final_output, json!(r#"{"summary":"computed"}"#));
     assert_eq!(
-        output.origin,
+        *output.output_origin(),
         OutputOrigin::ToolResults {
             call_ids: Vec::new()
         }
@@ -242,9 +243,9 @@ async fn a_transform_names_the_guardrail_and_the_value_is_the_rewritten_one() {
     let sent = run(agent).await;
 
     let output = sent.completed();
-    assert_eq!(output.value, json!("the [redacted]"));
-    assert_eq!(output.rewritten_by.as_deref(), Some("redact"));
-    assert_eq!(output.origin, OutputOrigin::Message);
+    assert_eq!(output.final_output, json!("the [redacted]"));
+    assert_eq!(output.rewritten_by(), Some("redact"));
+    assert_eq!(*output.output_origin(), OutputOrigin::Message);
     // The streamed message is the text the model wrote: that is the difference `rewritten_by`
     // tells the consumer about.
     let streamed_text = sent.events.iter().find_map(|event| match event {
@@ -271,8 +272,8 @@ async fn a_tripped_output_guardrail_fails_with_the_guardrail_kind() {
         sent.errors.as_slice(),
         [AgentsError::OutputGuardrailTripwire(_)]
     ));
-    match &sent.summary().end {
-        RunEnd::Failed(failure) => assert_eq!(failure.kind, ErrorKind::Guardrail),
+    match sent.outcome() {
+        Err(failure) => assert_eq!(failure.kind, ErrorKind::Guardrail),
         other => panic!("expected a failure, got {other:?}"),
     }
 }
@@ -293,8 +294,8 @@ async fn exceeding_the_turn_limit_fails_with_the_max_turns_kind() {
     let sent = drain(&mut streamed).await;
 
     assert!(matches!(sent.errors.as_slice(), [AgentsError::MaxTurns(_)]));
-    match &sent.summary().end {
-        RunEnd::Failed(failure) => {
+    match sent.outcome() {
+        Err(failure) => {
             assert_eq!(failure.kind, ErrorKind::MaxTurns);
             assert!(failure.message.contains('2'), "{}", failure.message);
         }
@@ -317,8 +318,8 @@ async fn any_other_error_fails_with_the_other_kind_after_the_error_itself() {
     let sent = run(Agent::new("a").model(Arc::new(Broken))).await;
 
     assert_eq!(sent.errors.len(), 1, "the error is still sent");
-    match &sent.summary().end {
-        RunEnd::Failed(failure) => {
+    match sent.outcome() {
+        Err(failure) => {
             assert_eq!(failure.kind, ErrorKind::Other);
             assert!(failure.message.contains("provider is down"));
         }
@@ -345,8 +346,8 @@ async fn a_panic_still_ends_with_a_failed_terminal_event() {
         sent.errors.as_slice(),
         [AgentsError::Internal { .. }]
     ));
-    match &sent.summary().end {
-        RunEnd::Failed(failure) => {
+    match sent.outcome() {
+        Err(failure) => {
             assert_eq!(failure.kind, ErrorKind::Other);
             assert!(failure.message.contains("model exploded"));
         }
@@ -365,8 +366,8 @@ async fn after_a_handoff_the_summary_names_the_agent_that_finished() {
         .handoffs(vec![handoff(specialist)]);
     let sent = run(triage).await;
 
-    assert_eq!(sent.summary().last_agent_name, "Specialist");
-    assert_eq!(sent.completed().value, json!("specialist done"));
+    assert_eq!(sent.completed().last_agent_name, "Specialist");
+    assert_eq!(sent.completed().final_output, json!("specialist done"));
 }
 
 #[tokio::test]
@@ -379,8 +380,10 @@ async fn a_call_waiting_for_approval_interrupts_and_lists_the_call() {
     let mut streamed = Runner::run_streamed(agent, "go", RunOptions::default());
     let sent = drain(&mut streamed).await;
 
-    match &sent.summary().end {
-        RunEnd::Interrupted { interruptions, .. } => assert_eq!(interruptions.len(), 1),
+    match sent.outcome() {
+        Ok(result) if result.status() == RunStatus::Interrupted => {
+            assert_eq!(result.interruptions.len(), 1)
+        }
         other => panic!("expected an interruption, got {other:?}"),
     }
     // The handle still holds what resuming needs.
@@ -397,7 +400,12 @@ async fn a_cancel_after_the_turn_ends_cancelled_from_the_task() {
     streamed.cancel(CancelMode::AfterTurn);
     let sent = drain(&mut streamed).await;
 
-    assert!(matches!(sent.summary().end, RunEnd::Cancelled));
+    // The task finishes its own turn and builds a real `RunResult`: a cooperative cancel is not
+    // a failure, so this still goes through `Ok`.
+    match sent.outcome() {
+        Ok(result) => assert_eq!(result.status(), RunStatus::Cancelled),
+        other => panic!("expected a cancelled run, got {other:?}"),
+    }
     assert_eq!(sent.terminal_events(), 1);
 }
 
@@ -408,7 +416,12 @@ async fn an_immediate_cancel_is_reported_once_by_the_handle() {
     streamed.cancel(CancelMode::Immediate);
     let sent = drain(&mut streamed).await;
 
-    assert!(matches!(sent.summary().end, RunEnd::Cancelled));
+    // An immediate cancel tears the task down from outside it: there is no `RunResult` to hand
+    // back, only `RunFailure` with `ErrorKind::Cancelled` (Rust-only, see `ErrorKind::Cancelled`).
+    match sent.outcome() {
+        Err(failure) => assert_eq!(failure.kind, ErrorKind::Cancelled),
+        other => panic!("expected a failed-to-cancel run, got {other:?}"),
+    }
     assert_eq!(sent.events.len(), 1, "queued events are dropped");
     assert!(streamed.next_event().await.is_none(), "and it is only once");
 }

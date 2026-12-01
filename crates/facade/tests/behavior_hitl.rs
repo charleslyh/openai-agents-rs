@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{
-    Agent, FunctionTool, NeedsResolution, RunOptions, RunState, Runner,
+    Agent, FunctionTool, NeedsResolution, RunOptions, RunState, RunStatus, Runner,
     DEFAULT_APPROVAL_REJECTION_MESSAGE, RUN_STATE_SCHEMA_VERSION, SUPPORTED_RUN_STATE_SCHEMAS,
 };
 
@@ -28,7 +28,7 @@ async fn mixed_batch_executes_unapproved_tools_before_pausing() {
     let result = Runner::run(&agent, "go", RunOptions::default())
         .await
         .expect("run");
-    assert!(result.is_interrupted());
+    assert!(result.status() == RunStatus::Interrupted);
     assert_eq!(result.interruptions.len(), 1);
     assert_eq!(result.interruptions[0].tool_name, "delete_file");
     // The sibling tool still ran in the same turn.
@@ -104,7 +104,7 @@ async fn unlimited_run_state_round_trip_keeps_max_turns_null() {
     let mut opts = RunOptions::default();
     opts.max_turns = None;
     let paused = Runner::run(&agent, "go", opts).await.expect("run");
-    assert!(paused.is_interrupted());
+    assert!(paused.status() == RunStatus::Interrupted);
 
     let json = paused.to_state().expect("to_state").to_json();
     assert_eq!(json["$schemaVersion"], RUN_STATE_SCHEMA_VERSION);
@@ -163,7 +163,7 @@ async fn approve_then_resume_invokes_tool() {
     let result = Runner::run(&agent, "delete", RunOptions::default())
         .await
         .expect("run");
-    assert!(result.is_interrupted());
+    assert!(result.status() == RunStatus::Interrupted);
     assert_eq!(result.interruptions.len(), 1);
     assert_eq!(result.interruptions[0].tool_name, "delete_file");
     assert_eq!(result.final_output, serde_json::Value::Null);
@@ -175,7 +175,7 @@ async fn approve_then_resume_invokes_tool() {
     let result = Runner::run_state(&agent, state, RunOptions::default())
         .await
         .expect("resume");
-    assert!(!result.is_interrupted());
+    assert!(result.status() != RunStatus::Interrupted);
     assert_eq!(result.final_output_as_str(), Some("ok"));
     assert_eq!(invokes.load(Ordering::SeqCst), 1);
     assert_eq!(model.calls().len(), 2);
@@ -265,7 +265,7 @@ async fn dynamic_needs_approval_only_for_matching_args() {
     let result = Runner::run(&agent, "sf", RunOptions::default())
         .await
         .expect("run");
-    assert!(!result.is_interrupted());
+    assert!(result.status() != RunStatus::Interrupted);
     assert_eq!(result.final_output_as_str(), Some("warm"));
     model.assert_complete();
 }
@@ -327,7 +327,7 @@ async fn always_approve_applies_to_later_calls() {
     let result = Runner::run_state(&agent, state, RunOptions::default())
         .await
         .expect("resume1");
-    assert!(!result.is_interrupted());
+    assert!(result.status() != RunStatus::Interrupted);
     assert_eq!(result.final_output_as_str(), Some("done"));
     assert_eq!(invokes.load(Ordering::SeqCst), 2);
     model.assert_complete();
@@ -410,7 +410,7 @@ async fn agent_as_tool_nested_approval_bubbles_to_outer() {
     let result = Runner::run(&outer, "delegate", RunOptions::default())
         .await
         .expect("outer run");
-    assert!(result.is_interrupted());
+    assert!(result.status() == RunStatus::Interrupted);
     assert_eq!(result.interruptions.len(), 1);
     assert_eq!(result.interruptions[0].tool_name, "secret");
     assert_eq!(result.interruptions[0].agent_name, "helper");
@@ -424,7 +424,7 @@ async fn agent_as_tool_nested_approval_bubbles_to_outer() {
     let result = Runner::run_state(&outer, state, RunOptions::default())
         .await
         .expect("resume");
-    assert!(!result.is_interrupted());
+    assert!(result.status() != RunStatus::Interrupted);
     assert_eq!(result.final_output_as_str(), Some("outer-done"));
     assert_eq!(nested_invokes.load(Ordering::SeqCst), 1);
     nested_model.assert_complete();
@@ -467,7 +467,7 @@ async fn paused_run_saves_each_item_once_across_resume() {
     };
 
     let paused = Runner::run(&agent, "go", options()).await.expect("run");
-    assert!(paused.is_interrupted());
+    assert!(paused.status() == RunStatus::Interrupted);
     assert_eq!(
         kinds(session.get_items(None).await.unwrap()),
         ["user", "function_call", "function_call_output"],
@@ -523,7 +523,7 @@ async fn guardrail_results_survive_a_pause_and_resume() {
     let paused = Runner::run(&agent, "go", RunOptions::default())
         .await
         .expect("run");
-    assert!(paused.is_interrupted());
+    assert!(paused.status() == RunStatus::Interrupted);
     assert_eq!(
         paused.input_guardrail_results.len(),
         1,

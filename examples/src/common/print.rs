@@ -40,7 +40,7 @@ use std::collections::HashMap;
 use std::io::{self, IsTerminal, Write};
 use std::sync::Arc;
 
-use opai_agents::{OutputOrigin, RunEnd, RunItem, RunResult, Session};
+use opai_agents::{OutputOrigin, RunItem, RunResult, RunStatus, Session};
 use serde_json::Value;
 
 use super::items;
@@ -985,23 +985,20 @@ fn write_final_output_block<W: Write>(printer: &mut Printer<W>, value: &Value) -
 
 /// The final value when the printed items do not show it, otherwise `None`.
 ///
-/// `RunResult::summary()` is the same view a streamed run receives as its last event. A plain text
-/// answer from a model message was already printed by `write_items`. The other cases are facts
-/// only the summary knows: an output guardrail rewrote the value (the message keeps the model's
-/// text), tool results became the answer without a message, or the value is structured (the
-/// message carries compact JSON). Interrupted and cancelled runs have no final output to show.
+/// A plain text answer from a model message was already printed by `write_items`. The other
+/// cases are facts only `RunResult` knows: an output guardrail rewrote the value (the message
+/// keeps the model's text), tool results became the answer without a message, or the value is
+/// structured (the message carries compact JSON). Interrupted and cancelled runs have no final
+/// output to show.
 fn final_output_not_in_items(result: &RunResult) -> Option<Value> {
-    match result.summary().end {
-        RunEnd::Completed(output)
-            if final_output_differs(
-                output.rewritten_by.as_deref(),
-                &output.origin,
-                &output.value,
-            ) =>
-        {
-            Some(output.value)
-        }
-        _ => None,
+    if result.status() != RunStatus::Completed {
+        return None;
+    }
+    let value = result.final_output.clone();
+    if final_output_differs(result.rewritten_by(), result.output_origin(), &value) {
+        Some(value)
+    } else {
+        None
     }
 }
 

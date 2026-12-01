@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{
-    Agent, FunctionTool, InMemorySession, RunEnd, RunItemStreamName, RunOptions, Runner, Session,
+    Agent, FunctionTool, InMemorySession, RunItemStreamName, RunOptions, Runner, Session,
     StreamEvent,
 };
 use tokio::sync::broadcast;
@@ -164,7 +164,10 @@ async fn late_device_replays_history_after_run_finished() {
 
 fn ended_as(events: &[StreamEvent]) -> &'static str {
     match events.last() {
-        Some(StreamEvent::RunCompleted(summary)) => summary.end.name(),
+        Some(StreamEvent::RunCompleted(outcome)) => match outcome.as_ref() {
+            Ok(result) => result.status().name(),
+            Err(_) => "failed",
+        },
         other => panic!("the log must end with the terminal event, got {other:?}"),
     }
 }
@@ -181,14 +184,12 @@ async fn the_log_ends_with_the_terminal_event_for_early_and_late_devices() {
 
     assert_eq!(ended_as(&early), "completed");
     assert_eq!(ended_as(&late), "completed");
-    let Some(StreamEvent::RunCompleted(summary)) = late.last() else {
+    let Some(StreamEvent::RunCompleted(outcome)) = late.last() else {
         unreachable!()
     };
-    let RunEnd::Completed(output) = &summary.end else {
-        panic!("expected a completed run")
-    };
-    assert_eq!(output.value, serde_json::json!("done"));
-    assert!(summary.usage.requests >= 2);
+    let result = outcome.as_ref().as_ref().expect("expected a completed run");
+    assert_eq!(result.final_output, serde_json::json!("done"));
+    assert!(result.usage.requests >= 2);
 }
 
 /// A failed run is replayed as well: the error is not in the log, the terminal event is.

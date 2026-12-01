@@ -7,6 +7,16 @@ All notable changes are recorded here. The format follows
 
 ### Added
 
+- `RunResult::status() -> RunStatus` (`Completed`/`Interrupted`/`Cancelled`): the one place to
+  classify a `RunResult` snapshot, with `RunStatus::name()` giving the wire name
+  (`"completed"`/`"interrupted"`/`"cancelled"`). `RunResult::turns()`, `::output_origin()` and
+  `::rewritten_by()` expose what `summary()` used to, directly on the result.
+- `RunResult`, `RunState` and `InterruptSnapshot` share their heavy fields (`new_items`,
+  `raw_responses`, `current_input_items`) through `Arc`, so `RunResult::to_state()` — called once
+  per pause in a human-in-the-loop loop — no longer deep-copies the run's accumulated items and
+  model responses; the clone is a reference-count bump. JSON serialization is unchanged
+  (`Arc<Vec<T>>` serializes exactly like `Vec<T>`; `serde`'s `rc` feature is now enabled
+  workspace-wide for this), and the `RunState` schema stays `openai-agents-rs/4`.
 - `ToolFailureHandling::custom(closure)`: the constructor for the `Custom` variant, matching
   `NeedsResolution::dynamic` / `ToolEnabled::dynamic`. `FunctionTool::with_failure_error_function`
   is now a thin wrapper over it, and `ToolPolicy::on_failure` takes `impl Into<ToolFailureHandling>`
@@ -40,6 +50,16 @@ All notable changes are recorded here. The format follows
 
 ### Removed
 
+- **Breaking:** `RunResult::is_interrupted()` and the public `RunResult::is_cancelled` field. Use
+  `RunResult::status()` (`RunStatus::Interrupted` / `::Cancelled`) instead — the single
+  classification replaces two separately-named checks that could disagree about priority.
+- **Breaking:** `RunResult::summary()`, `RunSummary`, `RunEnd` and `FinalOutput`
+  (`run_summary.rs`, deleted). `RunResult` already states the same facts (`final_output`,
+  `interruptions`, `status()`, `output_origin()`, `rewritten_by()`, `turns()`, `usage`); the
+  separate "summary" view existed only to paper over `RunResult` and `StreamEvent::RunCompleted`
+  carrying different shapes, which the next entry fixes directly. `OutputOrigin`, `RunFailure` and
+  `ErrorKind` move to `result.rs` with the same fields and behavior (`ErrorKind` gains
+  `Cancelled`, see below).
 - `opai_agents::run(instructions, input)` and the `zero_config` example. The entry point only
   wrapped `Agent::new`, `zero_config_options()` and `Runner::run`; build the agent yourself and pass
   `zero_config_options()?` as the options instead. The options constructor and provider discovery
@@ -48,6 +68,17 @@ All notable changes are recorded here. The format follows
   `NeedsResolution::Dynamic`. Use `with_needs_resolution(NeedsResolution::dynamic(..))` — the
   single setter already accepts `impl Into<NeedsResolution>`, and the dynamic constructor belongs
   on the enum, matching `ToolEnabled::dynamic` / `with_is_enabled`.
+
+### Changed
+
+- **Breaking:** `StreamEvent::RunCompleted` now carries `Box<Result<RunResult, RunFailure>>`
+  instead of `Box<RunSummary>`, matching the `Result<RunResult, AgentsError>` of `Runner::run`:
+  `Ok(result)` for a run that produced a `RunResult` (completed, interrupted, or cooperatively
+  cancelled via `CancelMode::AfterTurn` / `RunOptions::cancellation_token`, all identified with
+  `result.status()`), `Err(failure)` for one that could not (a background task failure, or
+  `CancelMode::Immediate` tearing the task down from outside it — new `ErrorKind::Cancelled`,
+  distinct from a cooperative cancel's `Ok(RunResult)`). A consumer that only reads the event
+  stream now shares one vocabulary with a returned run instead of a second, summary-shaped one.
 
 ### Fixed
 

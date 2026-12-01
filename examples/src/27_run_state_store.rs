@@ -36,7 +36,9 @@ use common::{paths, print};
 use std::error::Error;
 use std::time::Duration;
 
-use opai_agents::{function_tool, Agent, FileRunStateStore, RunOptions, RunStateStore, Runner};
+use opai_agents::{
+    function_tool, Agent, FileRunStateStore, RunOptions, RunStateStore, RunStatus, Runner,
+};
 
 const DIR_NAME: &str = "agents-run-states";
 const KEY: &str = "ticket-42";
@@ -77,15 +79,10 @@ async fn park_run() -> Result<(), Box<dyn Error>> {
     let input = "Please refund order A-1001.";
     print::user(input);
 
-    let result = Runner::run(
-        &new_agent()?,
-        input,
-        RunOptions::new(),
-    )
-    .await?;
+    let result = Runner::run(&new_agent()?, input, RunOptions::new()).await?;
 
     print::run_items(&result);
-    if !result.is_interrupted() {
+    if result.status() != RunStatus::Interrupted {
         return Err("the model did not ask for the refund, so there is nothing to park".into());
     }
 

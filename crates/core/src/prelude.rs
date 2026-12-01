@@ -28,7 +28,7 @@ pub use crate::items::{InputLike, RunItem, ToolInterruptionItem};
 pub use crate::memory::{InMemorySession, Session};
 pub use crate::model::{Model, ModelProvider};
 pub use crate::model_settings::{ModelSettings, Reasoning, ReasoningEffort};
-pub use crate::result::RunResult;
+pub use crate::result::{RunResult, RunStatus};
 pub use crate::run::{RunOptions, Runner};
 pub use crate::run_context::RunContextWrapper;
 pub use crate::run_state::{RunState, ToolResolution};

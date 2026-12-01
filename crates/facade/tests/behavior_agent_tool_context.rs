@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex};
 
 use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
-use opai_agents::{Agent, AsToolConfig, FunctionTool, RunOptions, RunState, Runner};
+use opai_agents::{Agent, AsToolConfig, FunctionTool, RunOptions, RunState, RunStatus, Runner};
 
 struct Tenant(&'static str);
 struct Region(&'static str);
@@ -209,7 +209,7 @@ async fn resumed_nested_run_still_sees_the_context() {
         let paused = Runner::run(&boss, "go", options.clone())
             .await
             .expect("run");
-        assert!(paused.is_interrupted());
+        assert!(paused.status() == RunStatus::Interrupted);
         assert!(seen.lock().unwrap().is_empty(), "not run before approval");
 
         let mut state = RunState::from_string(&boss.name, &paused.to_state().unwrap().to_string())

@@ -20,7 +20,7 @@ mod common;
 use common::print;
 
 use opai_agents::{
-    function_tool, Agent, OutputOrigin, RunEnd, RunOptions, Runner, StreamEvent, ToolUseBehavior,
+    function_tool, Agent, OutputOrigin, RunOptions, RunStatus, Runner, StreamEvent, ToolUseBehavior,
 };
 use tokio::sync::mpsc;
 
@@ -57,43 +57,62 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Reader side: only the event stream.
     while let Some(event) = rx.recv().await {
-        let StreamEvent::RunCompleted(summary) = event else {
+        let StreamEvent::RunCompleted(outcome) = event else {
             continue;
         };
-        match &summary.end {
-            RunEnd::Completed(out) => {
-                print::tag_block("output", &out.value.to_string());
-                match &out.origin {
-                    OutputOrigin::Message => print::tag("origin", "final assistant message"),
-                    OutputOrigin::ToolResults { call_ids } => {
-                        print::tag("origin", &format!("tool results {call_ids:?}"))
+        match outcome.as_ref() {
+            Ok(result) => {
+                match result.status() {
+                    RunStatus::Completed => {
+                        print::tag_block("output", &result.final_output.to_string());
+                        match result.output_origin() {
+                            OutputOrigin::Message => {
+                                print::tag("origin", "final assistant message")
+                            }
+                            OutputOrigin::ToolResults { call_ids } => {
+                                print::tag("origin", &format!("tool results {call_ids:?}"))
+                            }
+                            _ => print::tag("origin", "other"),
+                        }
+                        if let Some(guardrail) = result.rewritten_by() {
+                            print::tag("rewritten_by", guardrail);
+                        }
                     }
-                    _ => print::tag("origin", "other"),
+                    RunStatus::Interrupted => print::tag(
+                        "interrupted",
+                        &format!("{} pending", result.interruptions.len()),
+                    ),
+                    RunStatus::Cancelled => print::tag("cancelled", ""),
+                    _ => print::tag("ended", result.status().name()),
                 }
-                if let Some(guardrail) = &out.rewritten_by {
-                    print::tag("rewritten_by", guardrail);
-                }
+                print::tag(
+                    "usage",
+                    &format!(
+                        "{} in / {} out, {} turn(s), agent {}",
+                        result.usage.input_tokens,
+                        result.usage.output_tokens,
+                        result.turns(),
+                        result.last_agent_name
+                    ),
+                );
             }
-            RunEnd::Interrupted { interruptions, .. } => {
-                print::tag("interrupted", &format!("{} pending", interruptions.len()))
+            Err(failure) => {
+                print::tag(
+                    "failed",
+                    &format!("{:?}: {}", failure.kind, failure.message),
+                );
+                print::tag(
+                    "usage",
+                    &format!(
+                        "{} in / {} out, {} turn(s), agent {}",
+                        failure.usage.input_tokens,
+                        failure.usage.output_tokens,
+                        failure.turns,
+                        failure.last_agent_name
+                    ),
+                );
             }
-            RunEnd::Cancelled => print::tag("cancelled", ""),
-            RunEnd::Failed(failure) => print::tag(
-                "failed",
-                &format!("{:?}: {}", failure.kind, failure.message),
-            ),
-            _ => print::tag("ended", summary.end.name()),
         }
-        print::tag(
-            "usage",
-            &format!(
-                "{} in / {} out, {} turn(s), agent {}",
-                summary.usage.input_tokens,
-                summary.usage.output_tokens,
-                summary.turns,
-                summary.last_agent_name
-            ),
-        );
         break;
     }
 

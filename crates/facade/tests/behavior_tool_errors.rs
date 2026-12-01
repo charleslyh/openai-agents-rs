@@ -479,10 +479,13 @@ async fn streaming_cancel_immediate_closes_stream() {
     let mut streamed = Runner::run_streamed(agent, "go", RunOptions::default());
     streamed.cancel(CancelMode::Immediate);
     // The task is gone, so the handle itself reports how the run ended, once, and then closes.
+    // There is no `RunResult` to hand back (the task was torn down from outside it), so this is
+    // `RunFailure` with `ErrorKind::Cancelled`, not a cancelled `RunResult`.
     match streamed.next_event().await {
-        Some(Ok(opai_agents::StreamEvent::RunCompleted(summary))) => {
-            assert!(matches!(summary.end, opai_agents::RunEnd::Cancelled));
-        }
+        Some(Ok(opai_agents::StreamEvent::RunCompleted(outcome))) => match outcome.as_ref() {
+            Err(failure) => assert_eq!(failure.kind, opai_agents::ErrorKind::Cancelled),
+            other => panic!("expected a failed-to-cancel run, got {other:?}"),
+        },
         other => panic!("expected the cancelled terminal event, got {other:?}"),
     }
     assert!(streamed.next_event().await.is_none());

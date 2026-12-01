@@ -353,9 +353,9 @@ impl RunOptions {
     /// dropped, tool calls that were already running finish (they can watch
     /// [`ToolContext::cancellation`](crate::ToolContext::cancellation) to return sooner) and
     /// their outputs are recorded, calls that had not started get a "cancelled" output, and the
-    /// run returns `Ok` with [`RunResult::is_cancelled`](crate::result::RunResult::is_cancelled)
-    /// set. A run that is waiting on [`RunOptions::resolve_with`] stops waiting. Agents used as
-    /// tools share the token.
+    /// run returns `Ok` with [`RunResult::status`](crate::result::RunResult::status) set to
+    /// [`RunStatus::Cancelled`](crate::result::RunStatus::Cancelled). A run that is waiting on
+    /// [`RunOptions::resolve_with`] stops waiting. Agents used as tools share the token.
     #[must_use]
     pub fn cancellation_token(mut self, token: CancellationToken) -> Self {
         self.cancellation = Some(token);

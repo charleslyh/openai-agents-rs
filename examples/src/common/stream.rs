@@ -10,7 +10,8 @@ use std::io::{self, Write};
 
 use opai_agents::model::wire_events::{self, WireEvent};
 use opai_agents::{
-    ItemHelpers, OutputOrigin, RunEnd, RunItem, RunItemStreamName, RunSummary, StreamEvent,
+    ItemHelpers, OutputOrigin, RunFailure, RunItem, RunItemStreamName, RunResult, RunStatus,
+    StreamEvent,
 };
 
 use super::items;
@@ -186,45 +187,64 @@ impl<W: Write> Printer<W> {
 }
 
 /// How a run ended, in a few lines: the ending, what is particular to it, and the usage.
-fn describe_end(summary: &RunSummary) -> String {
-    let mut lines = vec![format!(
-        "{} (agent {})",
-        summary.end.name(),
-        summary.last_agent_name
-    )];
-    match &summary.end {
-        RunEnd::Completed(output) => {
-            lines.push(match &output.origin {
-                OutputOrigin::Message => "answer: the model's message".to_string(),
-                OutputOrigin::ToolResults { call_ids } if call_ids.is_empty() => {
-                    "answer: computed from tool results".to_string()
+fn describe_end(outcome: &Result<RunResult, RunFailure>) -> String {
+    match outcome {
+        Ok(result) => {
+            let status = result.status();
+            let mut lines = vec![format!(
+                "{} (agent {})",
+                status.name(),
+                result.last_agent_name
+            )];
+            match status {
+                RunStatus::Completed => {
+                    lines.push(match result.output_origin() {
+                        OutputOrigin::Message => "answer: the model's message".to_string(),
+                        OutputOrigin::ToolResults { call_ids } if call_ids.is_empty() => {
+                            "answer: computed from tool results".to_string()
+                        }
+                        OutputOrigin::ToolResults { call_ids } => {
+                            format!("answer: the result of tool call {}", call_ids.join(", "))
+                        }
+                        _ => "answer: (unknown origin)".to_string(),
+                    });
+                    if let Some(guardrail) = result.rewritten_by() {
+                        lines.push(format!("rewritten by guardrail `{guardrail}`"));
+                    }
                 }
-                OutputOrigin::ToolResults { call_ids } => {
-                    format!("answer: the result of tool call {}", call_ids.join(", "))
+                RunStatus::Interrupted => {
+                    lines.push(format!(
+                        "{} tool call(s) wait for approval",
+                        result.interruptions.len()
+                    ));
                 }
-                _ => "answer: (unknown origin)".to_string(),
-            });
-            if let Some(guardrail) = &output.rewritten_by {
-                lines.push(format!("rewritten by guardrail `{guardrail}`"));
+                RunStatus::Cancelled => {}
+                _ => {}
             }
-        }
-        RunEnd::Interrupted { interruptions, .. } => {
+            let usage = &result.usage;
             lines.push(format!(
-                "{} tool call(s) wait for approval",
-                interruptions.len()
+                "turns {}, requests {}, tokens {} in / {} out",
+                result.turns(),
+                usage.requests,
+                usage.input_tokens,
+                usage.output_tokens
             ));
+            lines.join("\n")
         }
-        RunEnd::Failed(failure) => {
-            lines.push(format!("{:?}: {}", failure.kind, failure.message));
+        Err(failure) => {
+            let usage = &failure.usage;
+            format!(
+                "failed (agent {})\n{:?}: {}\nturns {}, requests {}, tokens {} in / {} out",
+                failure.last_agent_name,
+                failure.kind,
+                failure.message,
+                failure.turns,
+                usage.requests,
+                usage.input_tokens,
+                usage.output_tokens
+            )
         }
-        _ => {}
     }
-    let usage = &summary.usage;
-    lines.push(format!(
-        "turns {}, requests {}, tokens {} in / {} out",
-        summary.turns, usage.requests, usage.input_tokens, usage.output_tokens
-    ));
-    lines.join("\n")
 }
 
 #[cfg(test)]

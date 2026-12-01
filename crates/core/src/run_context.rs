@@ -68,7 +68,8 @@ impl RunContextWrapper {
 
     /// The token that cancels this run. Cancelling it asks the run to stop: the model call is
     /// dropped, tool calls already running are left to finish, and the run ends with
-    /// [`RunResult::is_cancelled`](crate::result::RunResult::is_cancelled) set.
+    /// [`RunResult::status`](crate::result::RunResult::status) set to
+    /// [`RunStatus::Cancelled`](crate::result::RunStatus::Cancelled).
     pub fn cancellation(&self) -> &CancellationToken {
         &self.cancellation
     }
