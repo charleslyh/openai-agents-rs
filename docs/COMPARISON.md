@@ -15,7 +15,7 @@ so check their docs before relying on a cell.
 | Extensibility | one trait each: `Tool`, `Model`, `ModelProvider`, `Session`, `TracingProcessor`, `Capability` | same set, Python protocols | `Tool` trait, provider traits, hooks | `Agent` trait, `#[tool]` macro, callbacks |
 | Tool arguments | `#[function_tool]` or `FunctionTool::typed` from one `schemars` struct | `@function_tool` from type hints | `Tool` trait with JSON Schema | `#[tool]` macro with `schemars` |
 | Business context | typed values in an `Extensions` map, a missing one reported with its type name | `RunContext` with any user object | agent state | session state |
-| Pausing for approval | `needs_resolution` + `RunState` JSON + `resolve_with` closure | `needs_approval` + `RunState` | own state machine | graph interrupts, HITL |
+| Pausing for approval | `needs_resolution` + `RunState` JSON loop | `needs_approval` + `RunState` | own state machine | graph interrupts, HITL |
 | Guardrail verdicts | `Pass`, `Fail`, **`Transform`** (a rewrite is a result, not a refusal) | tripwire only | — | callbacks and guardrails |
 | Provider presets | a table with a capability matrix that refuses rather than degrades silently | OpenAI plus compatible endpoints | 20+ providers, feature-gated | 14+ providers, feature-gated |
 | On-demand tool loading | `CapabilityParts::deferred` | — | — | — |

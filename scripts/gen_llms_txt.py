@@ -56,7 +56,7 @@ println!("{}", result.final_output_as_str().unwrap_or_default());
   `output_type`, `input_guardrails` / `output_guardrails`, `hooks`, `capability`.
 - `Runner::run(agent, input, RunOptions)`, `run_streamed`, `run_blocking`, `run_state`.
 - `RunOptions`: builder. `.temperature(..)`, `.max_turns(..)`, `.reasoning(..)`, `.session(..)`,
-  `.provider(..)`, `.resolve_with(closure)`, `.with(value)` for typed context.
+  `.provider(..)`, `.with(value)` for typed context.
 - Tools: `#[function_tool]` over `async fn`, or `FunctionTool::typed` over a `schemars` struct, or
   the `Tool` trait for something custom.
 - Pausing: `FunctionTool::with_needs_resolution(true)` + `RunResult::to_state()` + `RunState::approve`

@@ -75,9 +75,6 @@ Not a migration aid, but worth knowing before you decide it is a downgrade:
   cannot blow up the process.
 - The stdio MCP client clears the child's environment down to a safe allow-list instead of
   inheriting your API keys (D-041).
-- `RunOptions::resolve_with(|call| async { .. })`: Python returns every pause to you; here a
-  callback resolves the paused calls and the run resumes by itself, and the explicit `RunState`
-  flow is still there when the run has to outlive the process (X-009).
 - A resolution given through `RunState` is bound to the agent, tool and arguments of the call it
   answered: an approval cannot be carried to a call whose arguments changed, even in a stored
   state (X-010). Resuming also checks a fingerprint of the agent graph (X-011).
@@ -97,7 +94,7 @@ Python's `RunConfig` is one flat dataclass; here its fields are grouped by topic
 `#[non_exhaustive]` struct with chain methods, and `RunConfig` has `with_model` / `with_tracing` /
 `with_session` / `with_handoff` / `with_tools`. In practice you rarely touch `RunConfig` at all:
 `RunOptions` chains the common ones (`model`, `temperature`, `max_turns`, `reasoning`, `session`,
-`hooks`, `workflow_name`, `context`, `resolve_with`, `with`) and hands you a closure for each group
+`hooks`, `workflow_name`, `context`, `with`) and hands you a closure for each group
 (`.tracing(..)`, `.tools(..)`, `.session_opts(..)`, `.config(..)`).
 
 | Python `RunConfig` field | Rust |

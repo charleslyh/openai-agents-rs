@@ -68,6 +68,14 @@ All notable changes are recorded here. The format follows
   `NeedsResolution::Dynamic`. Use `with_needs_resolution(NeedsResolution::dynamic(..))` — the
   single setter already accepts `impl Into<NeedsResolution>`, and the dynamic constructor belongs
   on the enum, matching `ToolEnabled::dynamic` / `with_is_enabled`.
+- **Breaking:** `RunOptions::resolve_with` and `ToolResolver`. It resolved paused tool calls
+  in-process through a callback, but it was a second mechanism for what `RunState::resolve` +
+  `Runner::run_state` already does, could not survive a process restart (the callback and its
+  captured state lived only on the run's task, not in the serializable `RunState`), and forced
+  streamed runs to fail closed when a resolver was set. Replace a resolver with the explicit loop:
+  `result.to_state()`, `state.resolve(&item, resolution)` for each pending call, then
+  `Runner::run_state(&agent, state, options)` until the run is no longer `RunStatus::Interrupted`
+  (see `examples/src/26_hitl.rs`, `examples/src/28_always_approve.rs`).
 
 ### Changed
 
