@@ -89,8 +89,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let result = Runner::run(&agent, input, options.clone()).await?;
 
     // Stand in for the human decision: the large refund pauses, and is declined here.
-    let result = common::hitl::resolve_until_done(&agent, result, &options, |_item| {
-        ToolResolution::reject("large refund declined")
+    let result = common::hitl::resolve_until_done(&agent, result, &options, |state, item| {
+        state.resolve(item, ToolResolution::reject("large refund declined"));
     })
     .await?;
     print::run_items(&result);

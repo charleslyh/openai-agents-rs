@@ -44,9 +44,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .instructions(
             "You must call the `pay` tool once for invoice A100 and once for invoice B200. \
              Call them one at a time, never in the same turn. Do not skip either call. After \
-             both succeed, summarize briefly.
-             Do not call denied calls again.
-             ",
+             both succeed, summarize briefly. Do not call denied calls again.",
         )
         .model(common::model()?)
         .model_settings(model_settings)
@@ -55,33 +53,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let input = "Please pay invoices A100 and B200.";
     print::user(input);
 
-    let mut result = Runner::run(&agent, input, RunOptions::default()).await?;
+    let options = RunOptions::default();
+    let result = Runner::run(&agent, input, options.clone()).await?;
+    print::note(&format!("interruptions={}", result.interruptions.len()));
 
-    // A run waiting for approval returns early with `interruptions`; loop because the model may
-    // ask again after resuming.
-    while result.status() == RunStatus::Interrupted {
-        print::note(&format!("interruptions={}", result.interruptions.len()));
-        // Decisions are recorded on the state, which is then handed back to the runner.
-        let mut state = result.to_state()?;
-        for item in result.interruptions.clone() {
-            // The final transcript prints the executed calls; this marks the approval step.
-            print::note(&format!(
-                "approval requested: {} {}",
-                item.tool_name, item.arguments
-            ));
-            if common::confirm("approve (sticky for rest of run)?")? {
-                // This is the point of the example: later `pay` calls run without asking.
-                state.approve(&item, true);
-            } else {
-                // The model receives this message as the call's result.
-                state.reject(&item, false, Some("payment denied"));
-            }
+    // `approve(item, true)` is what this example is about: the decision is also recorded as a
+    // sticky policy for this agent and tool, so the next turn's `pay` call never pauses.
+    let result = common::hitl::resolve_until_done(&agent, result, &options, |state, item| {
+        // The final transcript prints the executed calls; this marks the approval step.
+        print::note(&format!(
+            "approval requested: {} {}",
+            item.tool_name, item.arguments
+        ));
+        match common::confirm("approve (sticky for rest of run)?") {
+            Ok(true) => state.approve(item, true),
+            // The model receives this message as the call's result when it is rejected.
+            _ => state.reject(item, false, Some("payment denied")),
         }
+    })
+    .await?;
 
-        // Approved calls execute on resume.
-        result = Runner::run_state(&agent, state, RunOptions::default()).await?;
+    if result.status() == RunStatus::Interrupted {
+        return Err("the run is still paused: approvals are not being applied".into());
     }
-
     print::run_items(&result);
     Ok(())
 }

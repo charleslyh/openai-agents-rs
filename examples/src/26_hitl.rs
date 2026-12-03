@@ -82,15 +82,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // `reject(..)` skips the call and tells the model why; `Run` executes it. The loop resolves
     // every pause (the model may ask again after resuming) and stops once the run finishes.
-    let result = common::hitl::resolve_until_done(&agent, result, &options, |item| {
+    let result = common::hitl::resolve_until_done(&agent, result, &options, |state, item| {
         print::note(&format!(
             "approval requested: {} {}",
             item.tool_name, item.arguments
         ));
-        match common::confirm("Do you approve this tool call?") {
+        let resolution = match common::confirm("Do you approve this tool call?") {
             Ok(true) => ToolResolution::Run,
             _ => ToolResolution::reject("The user rejected this tool call."),
-        }
+        };
+        state.resolve(item, resolution);
     })
     .await?;
 
