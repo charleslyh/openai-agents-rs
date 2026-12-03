@@ -2,10 +2,13 @@
 //!
 //! Shows how to put a human decision in front of a risky tool call:
 //! * `needs_approval` (here dynamic: only some arguments) pauses the run before the tool executes.
-//! * The answer comes inside the run, from the `RunOptions::resolve_with` callback.
+//! * The answer comes from resolving [`RunResult::interruptions`] on a [`RunState`] and resuming
+//!   with [`Runner::run_state`] — the one supported path for HITL, in-process or across machines.
 //!
 //! A run can also be parked and resumed outside the process (a saved `RunState`, resumed minutes
 //! or days later, possibly on another machine) — that is the dedicated `run_state_store` example.
+//! `common::hitl::resolve_until_done` below is only this file's loop extracted to avoid repeating
+//! it; it is not part of the SDK.
 //!
 //! Observe: A pause on the Oakland call asking for approval (or auto-answered by `HITL_AUTO`), then
 //!   the answer after approval. Calls for other cities run without a pause. With `reject` the model
@@ -74,19 +77,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let input = "What is the weather and temperature in Oakland?";
     print::user(input);
 
-    // `reject(..)` skips the call and tells the model why; `Run` executes it.
-    let options = RunOptions::new().resolve_with(|call| async move {
-        // Approval is a status line here; the executed call still shows up in the transcript.
+    let options = RunOptions::new();
+    let result = Runner::run(&agent, input, options.clone()).await?;
+
+    // `reject(..)` skips the call and tells the model why; `Run` executes it. The loop resolves
+    // every pause (the model may ask again after resuming) and stops once the run finishes.
+    let result = common::hitl::resolve_until_done(&agent, result, &options, |item| {
         print::note(&format!(
             "approval requested: {} {}",
-            call.tool_name, call.arguments
+            item.tool_name, item.arguments
         ));
         match common::confirm("Do you approve this tool call?") {
             Ok(true) => ToolResolution::Run,
             _ => ToolResolution::reject("The user rejected this tool call."),
         }
-    });
-    let result = Runner::run(&agent, input, options).await?;
+    })
+    .await?;
 
     print::run_items(&result);
     Ok(())

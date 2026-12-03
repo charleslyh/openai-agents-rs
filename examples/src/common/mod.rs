@@ -9,6 +9,7 @@
 
 #![allow(dead_code)]
 
+pub mod hitl;
 pub mod items;
 pub mod model_calls;
 pub mod narrator;

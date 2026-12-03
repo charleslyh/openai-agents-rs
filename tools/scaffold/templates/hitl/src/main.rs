@@ -1,8 +1,9 @@
 //! An agent whose tool call waits for a human.
 //!
-//! The tool is marked `needs_resolution`, so the run pauses with the call; `resolve_with` is asked
-//! what to do and the run continues. Approving, rejecting and answering the call yourself are the
-//! three resolutions — `ToolResolution::Run`, `ToolResolution::reject(..)` and
+//! The tool is marked `needs_resolution`, so the run pauses with the call as a
+//! [`RunResult::interruptions`] entry; resolve each one on a [`RunState`] and resume with
+//! [`Runner::run_state`]. Approving, rejecting and answering the call yourself are the three
+//! resolutions — `ToolResolution::Run`, `ToolResolution::reject(..)` and
 //! `ToolResolution::output(..)`.
 //!
 //! Non-interactive use: `AGENTS_AUTO=approve` or `AGENTS_AUTO=reject`.
@@ -26,11 +27,16 @@ async fn main() -> Result<(), AgentsError> {
         .unwrap_or_else(|| "Refund order 1234.".to_string());
 
     let auto = std::env::var("AGENTS_AUTO").unwrap_or_default();
-    let options = opai_agents::zero_config_options()?.resolve_with(move |call: ToolInterruptionItem| {
-        let auto = auto.clone();
-        async move {
-            println!("Tool `{}` wants to run with {}", call.tool_name, call.arguments);
-            match auto.as_str() {
+    let options = opai_agents::zero_config_options()?;
+    let mut result = Runner::run(&agent, input, options.clone()).await?;
+
+    // A run waiting for approval returns early with `interruptions`; loop because a resumed
+    // run may pause again (another call, or the same one in a later turn).
+    while result.status() == RunStatus::Interrupted {
+        let mut state = result.to_state()?;
+        for item in result.interruptions.clone() {
+            println!("Tool `{}` wants to run with {}", item.tool_name, item.arguments);
+            let resolution = match auto.as_str() {
                 "approve" => ToolResolution::Run,
                 "reject" => ToolResolution::reject("The user rejected this call."),
                 _ => {
@@ -43,11 +49,12 @@ async fn main() -> Result<(), AgentsError> {
                         ToolResolution::reject("The user rejected this call.")
                     }
                 }
-            }
+            };
+            state.resolve(&item, resolution);
         }
-    });
+        result = Runner::run_state(&agent, state, options.clone()).await?;
+    }
 
-    let result = Runner::run(&agent, input, options).await?;
     println!("{}", result.final_output_as_str().unwrap_or_default());
     Ok(())
 }

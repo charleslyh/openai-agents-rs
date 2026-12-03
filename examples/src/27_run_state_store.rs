@@ -1,10 +1,10 @@
 //! A paused run that outlives the process (Rust-only)
 //!
-//! An approval can take hours. `hitl` shows `resolve_with` (the run waits inside one process);
-//! this example shows the supported way to park a run across processes: a `RunStateStore`.
-//! `FileRunStateStore` writes each paused run to its own file, under a key you choose (an order
-//! id, a ticket number), with an optional time to live. Redis and Postgres have the same trait,
-//! so a worker on another machine can pick the run up.
+//! An approval can take hours. `hitl` resolves a paused run's `RunState` and resumes within the
+//! same process; this example shows the supported way to park a run across processes: a
+//! `RunStateStore`. `FileRunStateStore` writes each paused run to its own file, under a key you
+//! choose (an order id, a ticket number), with an optional time to live. Redis and Postgres have
+//! the same trait, so a worker on another machine can pick the run up.
 //!
 //! The example plays two "processes" in one program:
 //!

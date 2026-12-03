@@ -8,10 +8,11 @@
 //! - `on_failure` says what the model reads when a call fails, instead of the SDK's generic
 //!   "An error occurred while running the tool" text.
 //!
-//! The agent is asked for three refunds: a small one runs, a large one is declined by the
-//! in-process resolver, and one for an unknown order fails with the tool's own failure text.
+//! The agent is asked for three refunds: a small one runs, a large one is declined while
+//! resolving the run's `RunState` pause, and one for an unknown order fails with the tool's own
+//! failure text.
 //!
-//! Observe: Three refunds: the small one succeeds, the large one is declined by the resolver, and
+//! Observe: Three refunds: the small one succeeds, the large one is declined on resume, and
 //!   the unknown order fails with the tool's own failure text rather than the generic one.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
@@ -84,10 +85,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                  and order A-9999 for 700 cents.";
     print::user(input);
 
+    let options = RunOptions::new();
+    let result = Runner::run(&agent, input, options.clone()).await?;
+
     // Stand in for the human decision: the large refund pauses, and is declined here.
-    let options = RunOptions::new()
-        .resolve_with(|_call| async { ToolResolution::reject("large refund declined") });
-    let result = Runner::run(&agent, input, options).await?;
+    let result = common::hitl::resolve_until_done(&agent, result, &options, |_item| {
+        ToolResolution::reject("large refund declined")
+    })
+    .await?;
     print::run_items(&result);
     Ok(())
 }
