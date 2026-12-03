@@ -8,18 +8,15 @@ use tokio_util::sync::CancellationToken;
 use crate::agent::Agent;
 use crate::extensions::Extensions;
 use crate::guardrail::{InputGuardrail, OutputGuardrail};
-use crate::items::ToolInterruptionItem;
 use crate::lifecycle::RunHooks;
 use crate::memory::Session;
 use crate::model::provider::ModelProvider;
 use crate::model::ModelRef;
 use crate::model_settings::ModelSettings;
 use crate::run_context::{ContextValue, RunContextWrapper};
-use crate::run_state::ToolResolution;
 use crate::runtime::Runtime;
 
 use super::errors::RunErrorHandlers;
-use super::hitl::ToolResolver;
 use super::options::{HandoffOptions, ModelOptions, SessionOptions, ToolOptions, TracingOptions};
 
 /// Default max turns (Python: `DEFAULT_MAX_TURNS = 10`).
@@ -307,9 +304,6 @@ pub struct RunOptions {
     pub session: Option<Arc<dyn Session>>,
     /// Handlers that turn run errors into a final output (Python: `error_handlers=`).
     pub error_handlers: RunErrorHandlers,
-    /// Resolves paused tool calls in-process instead of returning them (Rust-only, X-009); set
-    /// with [`RunOptions::resolve_with`].
-    pub resolver: Option<ToolResolver>,
     /// The environment this run executes in: default provider, tracing switch and processors,
     /// handoff history markers. `None` uses [`Runtime::global()`].
     pub runtime: Option<Runtime>,
@@ -334,7 +328,6 @@ impl Default for RunOptions {
             hooks: None,
             session: None,
             error_handlers: RunErrorHandlers::default(),
-            resolver: None,
             runtime: None,
             cancellation: None,
         }
@@ -354,8 +347,8 @@ impl RunOptions {
     /// [`ToolContext::cancellation`](crate::ToolContext::cancellation) to return sooner) and
     /// their outputs are recorded, calls that had not started get a "cancelled" output, and the
     /// run returns `Ok` with [`RunResult::status`](crate::result::RunResult::status) set to
-    /// [`RunStatus::Cancelled`](crate::result::RunStatus::Cancelled). A run that is waiting on
-    /// [`RunOptions::resolve_with`] stops waiting. Agents used as tools share the token.
+    /// [`RunStatus::Cancelled`](crate::result::RunStatus::Cancelled). Agents used as tools share
+    /// the token.
     #[must_use]
     pub fn cancellation_token(mut self, token: CancellationToken) -> Self {
         self.cancellation = Some(token);
@@ -375,35 +368,6 @@ impl RunOptions {
     #[must_use]
     pub fn context<T: std::any::Any + Send + Sync>(mut self, value: T) -> Self {
         self.context = Some(Arc::new(value));
-        self
-    }
-
-    /// Resolve paused tool calls with `resolve` instead of returning them (Rust-only, X-009).
-    ///
-    /// When a tool call needs resolution (human approval, or work done elsewhere), the run asks
-    /// `resolve` about each paused call and resumes, until it finishes. Without it the run returns
-    /// early with [`RunResult::interruptions`](crate::result::RunResult::interruptions). Streamed
-    /// runs fail with a `UserError` when a resolver is set.
-    ///
-    /// ```
-    /// use opai_agents_core::{RunOptions, ToolResolution};
-    ///
-    /// let options = RunOptions::new().resolve_with(|call| async move {
-    ///     if call.tool_name == "delete_file" {
-    ///         ToolResolution::reject("Deleting files is not allowed.")
-    ///     } else {
-    ///         ToolResolution::Run
-    ///     }
-    /// });
-    /// # let _ = options;
-    /// ```
-    #[must_use]
-    pub fn resolve_with<F, Fut>(mut self, resolve: F) -> Self
-    where
-        F: Fn(ToolInterruptionItem) -> Fut + Send + Sync + 'static,
-        Fut: std::future::Future<Output = ToolResolution> + Send + 'static,
-    {
-        self.resolver = Some(ToolResolver::new(resolve));
         self
     }
 
@@ -597,7 +561,6 @@ impl std::fmt::Debug for RunOptions {
                 "has_invalid_final_output_handler",
                 &self.error_handlers.invalid_final_output.is_some(),
             )
-            .field("has_resolver", &self.resolver.is_some())
             .field("has_runtime", &self.runtime.is_some())
             .field("has_cancellation", &self.cancellation.is_some())
             .finish()

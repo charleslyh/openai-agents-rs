@@ -170,58 +170,6 @@ async fn a_run_without_a_token_is_not_cancelled() {
     assert_eq!(result.final_output_as_str(), Some("done"));
 }
 
-/// Held by a resolver while it waits; dropping it is how a pending prompt would be released.
-struct Prompt(Arc<AtomicBool>);
-
-impl Drop for Prompt {
-    fn drop(&mut self) {
-        self.0.store(true, Ordering::SeqCst);
-    }
-}
-
-#[tokio::test]
-async fn cancelling_while_a_resolver_waits_releases_what_it_holds() {
-    let released = Arc::new(AtomicBool::new(false));
-    let token = CancellationToken::new();
-    let tool = FunctionTool::new(
-        "danger",
-        "needs a person",
-        empty_schema(),
-        |_ctx, _args| async { Ok(json!("ran")) },
-    )
-    .with_needs_resolution(true);
-    let model = Arc::new(ScriptedModel::new([ModelStep::from(
-        ItemHelpers::function_tool_call("danger", "{}", "c1"),
-    )]));
-    let agent = Agent::new("a").model(model).tools(vec![tool]);
-
-    let options = {
-        let (released, token) = (Arc::clone(&released), token.clone());
-        RunOptions::new()
-            .cancellation_token(token.clone())
-            .resolve_with(move |_call| {
-                let (prompt, token) = (Prompt(Arc::clone(&released)), token.clone());
-                async move {
-                    let _prompt = prompt;
-                    // Nobody ever answers; the cancel is what ends the wait.
-                    token.cancel();
-                    std::future::pending().await
-                }
-            })
-    };
-    let result = tokio::time::timeout(Duration::from_secs(5), Runner::run(&agent, "go", options))
-        .await
-        .expect("a cancel must end the wait for an answer")
-        .expect("a cancelled run is not an error");
-
-    assert!(result.status() == RunStatus::Cancelled);
-    assert!(result.interruptions.is_empty());
-    assert!(
-        released.load(Ordering::SeqCst),
-        "the prompt was left behind"
-    );
-}
-
 #[tokio::test]
 async fn an_immediate_cancel_of_a_streamed_run_reaches_work_a_tool_started_elsewhere() {
     let told = Arc::new(AtomicBool::new(false));

@@ -13,7 +13,6 @@ mod as_tool;
 pub mod config;
 pub mod errors;
 mod finalize;
-mod hitl;
 pub mod options;
 pub(crate) mod panic;
 mod resolve;
@@ -36,7 +35,6 @@ pub use options::{HandoffOptions, ModelOptions, SessionOptions, ToolOptions, Tra
 pub use resolve::{default_provider, set_default_model_provider_factory};
 
 pub use as_tool::{AgentToolStreamEvent, AgentToolStreamHandler, AsToolConfig};
-pub use hitl::ToolResolver;
 
 use std::sync::{Arc, Mutex};
 
@@ -59,13 +57,15 @@ pub(crate) async fn run_shared(
     input: InputLike,
     options: RunOptions,
 ) -> Result<RunResult, AgentsError> {
-    hitl::run_resolving(
+    run_loop(
         starting_agent,
         LoopStart::Fresh {
             input,
             prepared: None,
         },
         options,
+        None,
+        None,
     )
     .await
 }
@@ -101,12 +101,14 @@ pub(crate) async fn run_state_shared(
     options: RunOptions,
 ) -> Result<RunResult, AgentsError> {
     check_resumable(&state, &starting_agent)?;
-    hitl::run_resolving(
+    run_loop(
         starting_agent,
         LoopStart::Resume {
             state: Box::new(state),
         },
         options,
+        None,
+        None,
     )
     .await
 }
@@ -233,26 +235,13 @@ fn spawn_streamed(
     }));
     let snap = Arc::clone(&snapshot);
     let task = tokio::spawn(async move {
-        // Fail closed rather than ignore the resolver: a streamed run hands its pause back to the
-        // caller (drain the stream, then `to_state`), so there is no point to resolve in-process.
-        let body = async {
-            if options.resolver.is_some() {
-                Err(UserError::new(
-                    "RunOptions::resolve_with is not supported by streamed runs; resolve \
-                     `RunResultStreaming::interruptions` and resume with `run_state_streamed`",
-                )
-                .into())
-            } else {
-                run_loop(
-                    starting_agent,
-                    start,
-                    options,
-                    Some(tx.clone()),
-                    Some(Arc::clone(&snap)),
-                )
-                .await
-            }
-        };
+        let body = run_loop(
+            starting_agent,
+            start,
+            options,
+            Some(tx.clone()),
+            Some(Arc::clone(&snap)),
+        );
         // A panic in the loop must not look like a run that ended normally. Left alone it would
         // unwind this task, drop `tx`, and the consumer would see a closed stream with no error
         // and `is_complete == false`. It becomes an `Internal` error on the stream and snapshot.
