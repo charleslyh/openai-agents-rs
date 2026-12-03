@@ -31,7 +31,7 @@ println!("{}", result.final_output_as_str().unwrap_or_default());
   `.provider(..)`, `.with(value)` for typed context.
 - Tools: `#[function_tool]` over `async fn`, or `FunctionTool::typed` over a `schemars` struct, or
   the `Tool` trait for something custom.
-- Pausing: `FunctionTool::with_needs_resolution(true)` + `RunResult::to_state()` + `RunState::approve`
+- Pausing: `FunctionTool::needs_resolution(true)` + `RunResult::to_state()` + `RunState::approve`
   / `reject` / `provide_output` + `Runner::run_state`.
 - Guardrails: `input_guardrail` / `output_guardrail` closures returning
   `GuardrailFunctionOutput`, whose verdict is `Pass`, `Fail { reason, severity }` or `Transform`.

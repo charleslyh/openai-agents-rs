@@ -25,6 +25,30 @@ one thing only.
 * A run's identity for tracing is the trace (`trace_id`); `group_id` links the traces of related
   runs, for example the runs of one chat thread.
 
+## Builder method names
+
+`with_` has two jobs in Rust, both of them composition rather than assignment:
+
+* building a value on top of another one — `Vec::with_capacity`,
+  `FileRunStateStore::with_migration`, `OpenAIChatCompletionsModel::with_endpoint`;
+* running a closure under some scope — `with_current_span`, `with_run_tracing_disabled`.
+
+A method that only assigns one of the receiver's own fields is not one of them. Name it after
+the field: `FunctionTool::timeout`, `::on_failure`, `::enabled`, `::needs_resolution`,
+`::input_guardrails`; `Handoff::on_handoff`, `::input_filter`, `::tool_name`. `FunctionTool` keeps
+one `with_` because it really does compose: `with_middleware` wraps the invocation.
+
+Two consequences worth knowing:
+
+* Do not carry Python's field names over when they repeat the receiver. Python needs
+  `tool_input_guardrails` because its `FunctionTool` and its `Agent` both have guardrails; on
+  `FunctionTool::input_guardrails` the qualifier says nothing.
+* A state predicate is not an action. The field is `is_enabled`, the setter is `enabled`.
+
+`RunConfig` keeps its `with_` prefix (`with_model`, `with_tracing`, `with_tools`, …) on purpose:
+each replaces a whole group, where `RunOptions::tracing(..)` / `::tools(..)` mutate one field of
+that group through a closure. Same-looking names would hide that difference.
+
 ## Where it came from
 
 `Run`, `Turn` and `Session` follow the Python SDK (`max_turns`, `Session`, `Runner.run`).
