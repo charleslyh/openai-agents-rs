@@ -194,7 +194,7 @@ fn build_tools(specs: Vec<ToolSpec>) -> Vec<FunctionTool> {
                     },
                 );
                 return match t.timeout_seconds {
-                    Some(timeout) => tool.with_timeout(timeout),
+                    Some(timeout) => tool.timeout(timeout),
                     None => tool,
                 };
             }

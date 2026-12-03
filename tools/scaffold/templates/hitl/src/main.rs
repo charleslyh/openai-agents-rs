@@ -21,7 +21,7 @@ async fn refund(order_id: String) -> String {
 async fn main() -> Result<(), AgentsError> {
     let agent = Agent::new("Refunds")
         .instructions("Refund the order the user names.")
-        .tools(vec![refund().with_needs_resolution(true)]);
+        .tools(vec![refund().needs_resolution(true)]);
     let input = std::env::args()
         .nth(1)
         .unwrap_or_else(|| "Refund order 1234.".to_string());

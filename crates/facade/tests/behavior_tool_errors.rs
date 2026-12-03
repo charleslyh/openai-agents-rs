@@ -57,7 +57,7 @@ async fn custom_failure_error_function_formats_message() {
         ModelStep::from(ItemHelpers::function_tool_call("boom", "{}", "c1")),
         ModelStep::from(ItemHelpers::text_message("ok")),
     ]));
-    let tool = failing_tool("boom").with_failure_error_function(|_ctx, e| format!("custom: {e}"));
+    let tool = failing_tool("boom").on_failure(|_ctx, e| format!("custom: {e}"));
     let agent = Agent::new("a").model(model).tools(vec![tool]);
     let result = Runner::run(&agent, "go", RunOptions::default())
         .await
@@ -419,11 +419,12 @@ async fn dynamic_is_enabled_hides_tools_and_handoffs() {
     use opai_agents::{RunContextWrapper, ToolEnabled};
     let b = Agent::new("B").model(Arc::new(ScriptedModel::new([])));
     let hidden_handoff = handoff(b).with_is_enabled(false);
-    let flagged = FunctionTool::constant("flagged", "f", "x").with_is_enabled(
-        ToolEnabled::dynamic(|ctx: RunContextWrapper, _agent| async move {
-            ctx.context::<bool>().copied().unwrap_or(false)
-        }),
-    );
+    let flagged =
+        FunctionTool::constant("flagged", "f", "x").enabled(ToolEnabled::dynamic(
+            |ctx: RunContextWrapper, _agent| async move {
+                ctx.context::<bool>().copied().unwrap_or(false)
+            },
+        ));
     let model = Arc::new(ScriptedModel::new([
         ModelStep::from(ItemHelpers::text_message("one")),
         ModelStep::from(ItemHelpers::text_message("two")),
@@ -624,7 +625,7 @@ async fn tool_error_formatter_rewrites_default_messages() {
             .not_found_behavior(ToolNotFoundBehavior::ReturnErrorToModel);
         config
     };
-    let dangerous = || FunctionTool::constant("danger", "d", "ran").with_needs_resolution(true);
+    let dangerous = || FunctionTool::constant("danger", "d", "ran").needs_resolution(true);
     let run_rejected = |message: Option<&'static str>| async move {
         let model = Arc::new(ScriptedModel::new([
             ModelStep::from(ItemHelpers::function_tool_call("danger", "{}", "c1")),
@@ -1002,7 +1003,7 @@ async fn tool_timeout_behaviors() {
                 Ok(json!("late"))
             },
         )
-        .with_timeout(0.05)
+        .timeout(0.05)
     };
     let run = |tool: FunctionTool| async move {
         let model = Arc::new(ScriptedModel::new([
@@ -1023,7 +1024,7 @@ async fn tool_timeout_behaviors() {
         vec!["Tool 'sleepy' timed out after 0.05 seconds."]
     );
 
-    let formatted = sleepy().with_timeout_error_function(|_ctx, e| format!("custom: {e}"));
+    let formatted = sleepy().timeout_message(|_ctx, e| format!("custom: {e}"));
     let result = run(formatted).await.expect("formatted");
     assert_eq!(
         tool_output_texts(&result.new_items),
@@ -1031,8 +1032,8 @@ async fn tool_timeout_behaviors() {
     );
 
     let raising = sleepy()
-        .with_timeout_behavior(ToolTimeoutBehavior::RaiseException)
-        .with_failure_error_function(|_c, _e| "must not be used".into());
+        .timeout_behavior(ToolTimeoutBehavior::RaiseException)
+        .on_failure(|_c, _e| "must not be used".into());
     let err = run(raising).await.unwrap_err();
     assert!(
         matches!(&err, AgentsError::ToolTimeout(t) if t.tool_name == "sleepy" && t.timeout_seconds == 0.05),
@@ -1040,7 +1041,7 @@ async fn tool_timeout_behaviors() {
     );
 
     for bad in [0.0, -1.0, f64::NAN, f64::INFINITY] {
-        let err = run(sleepy().with_timeout(bad)).await.unwrap_err();
+        let err = run(sleepy().timeout(bad)).await.unwrap_err();
         assert!(matches!(err, AgentsError::User(_)), "{bad}: {err}");
     }
 }
@@ -1056,8 +1057,8 @@ async fn a_unit_typed_tool_reaches_its_timeout() {
             tokio::time::sleep(std::time::Duration::from_secs(5)).await;
             Ok(json!("late"))
         })
-        .with_timeout(0.05)
-        .with_timeout_behavior(behavior);
+        .timeout(0.05)
+        .timeout_behavior(behavior);
         let model = Arc::new(ScriptedModel::new([
             ModelStep::from(ItemHelpers::function_tool_call("sleepy", arguments, "c1")),
             ModelStep::from(ItemHelpers::text_message("after")),
@@ -1201,7 +1202,7 @@ async fn tool_input_guardrails_allow_reject_and_raise() {
                 }
             },
         )
-        .with_tool_input_guardrails(vec![guardrail]);
+        .input_guardrails(vec![guardrail]);
         let model = Arc::new(ScriptedModel::new([
             ModelStep::from(ItemHelpers::function_tool_call("t", "{}", "c1")),
             ModelStep::from(ItemHelpers::text_message("done")),
@@ -1276,10 +1277,9 @@ async fn tool_output_guardrails_replace_or_raise() {
             ModelStep::from(ItemHelpers::function_tool_call("t", "{}", "c1")),
             ModelStep::from(ItemHelpers::text_message("done")),
         ]));
-        Agent::new("a")
-            .model(model)
-            .tools(vec![FunctionTool::constant("t", "t", "secret-123")
-                .with_tool_output_guardrails(vec![guardrail])])
+        Agent::new("a").model(model).tools(vec![
+            FunctionTool::constant("t", "t", "secret-123").output_guardrails(vec![guardrail])
+        ])
     };
 
     let redact = ToolOutputGuardrail::new("redact", |data| async move {

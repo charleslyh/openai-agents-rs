@@ -146,8 +146,8 @@ where
             }
         },
     )
-    .with_timeout(faults.timeout_secs.unwrap_or(default_timeout))
-    .with_timeout_behavior(behavior)
+    .timeout(faults.timeout_secs.unwrap_or(default_timeout))
+    .timeout_behavior(behavior)
 }
 
 async fn report_guardrail(
@@ -300,7 +300,7 @@ pub fn lookup_customer(f: &ToolFaults) -> FunctionTool {
             )))
         },
     )
-    .with_tool_output_guardrails(vec![pii_guardrail(f.guardrail_raises)])
+    .output_guardrails(vec![pii_guardrail(f.guardrail_raises)])
 }
 
 pub fn get_weather(f: &ToolFaults) -> FunctionTool {
@@ -318,7 +318,7 @@ pub fn get_weather(f: &ToolFaults) -> FunctionTool {
             )))
         },
     )
-    .with_tool_input_guardrails(vec![known_city_guardrail(f.guardrail_raises)])
+    .input_guardrails(vec![known_city_guardrail(f.guardrail_raises)])
 }
 
 pub fn get_temperature(f: &ToolFaults) -> FunctionTool {
@@ -336,13 +336,13 @@ pub fn get_temperature(f: &ToolFaults) -> FunctionTool {
             )))
         },
     )
-    .with_needs_resolution(NeedsResolution::dynamic(|params, _call_id| async move {
+    .needs_resolution(NeedsResolution::dynamic(|params, _call_id| async move {
         params
             .get("city")
             .and_then(Value::as_str)
             .is_some_and(|c| c.to_ascii_lowercase().contains("oakland"))
     }))
-    .with_tool_input_guardrails(vec![known_city_guardrail(f.guardrail_raises)])
+    .input_guardrails(vec![known_city_guardrail(f.guardrail_raises)])
 }
 
 pub fn get_city_metrics(f: &ToolFaults) -> FunctionTool {

@@ -216,7 +216,7 @@ pub fn function_tool(attr: TokenStream, item: TokenStream) -> TokenStream {
     };
 
     let timeout_call = match timeout_seconds {
-        Some(seconds) => quote! { .with_timeout(#seconds) },
+        Some(seconds) => quote! { .timeout(#seconds) },
         None => quote! {},
     };
 
@@ -256,7 +256,7 @@ pub fn function_tool(attr: TokenStream, item: TokenStream) -> TokenStream {
                     }
                 },
             )
-            .with_needs_resolution(#needs_resolution)
+            .needs_resolution(#needs_resolution)
             #timeout_call
         }
     };

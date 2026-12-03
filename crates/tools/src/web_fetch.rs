@@ -106,7 +106,7 @@ pub fn web_fetch_with(options: FetchOptions) -> FunctionTool {
             async move { fetch(&args.url, args.as_text.unwrap_or(false), &options).await }
         },
     )
-    .with_failure_error_function(crate::readable_error)
+    .on_failure(crate::readable_error)
 }
 
 /// Fetch `raw_url` under `options`: what the tool does, callable without a model.

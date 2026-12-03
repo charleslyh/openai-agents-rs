@@ -238,7 +238,7 @@ fn build_agent_as_tool(agent: &Agent, config: AsToolConfig) -> FunctionTool {
             }
         },
     )
-    .with_needs_resolution(needs)
+    .needs_resolution(needs)
 }
 
 /// Options of a nested run, shared by the plain, resumed and streamed paths so they agree on

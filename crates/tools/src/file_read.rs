@@ -51,7 +51,7 @@ pub fn file_read(dir: impl Into<PathBuf>) -> Result<FunctionTool, AgentsError> {
             }
         },
     )
-    .with_failure_error_function(crate::readable_error))
+    .on_failure(crate::readable_error))
 }
 
 /// A tool that lists one directory inside `dir`.
@@ -89,7 +89,7 @@ pub fn file_list(dir: impl Into<PathBuf>) -> Result<FunctionTool, AgentsError> {
             }
         },
     )
-    .with_failure_error_function(crate::readable_error))
+    .on_failure(crate::readable_error))
 }
 
 /// Canonicalise the directory once: a symlinked root resolved now is a root compared the same way

@@ -70,7 +70,7 @@ fn get_weather() -> FunctionTool {
         },
     )
     // Guardrails are attached to the tool, so they travel with it wherever it is used.
-    .with_tool_input_guardrails(vec![known_city()])
+    .input_guardrails(vec![known_city()])
 }
 
 #[tokio::main]

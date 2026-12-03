@@ -141,7 +141,7 @@ async fn nested_approval_bubbles_up_and_resumes_with_streaming() {
             }
         },
     )
-    .with_needs_resolution(true);
+    .needs_resolution(true);
     let helper = Agent::new("helper")
         .model(Arc::new(ScriptedModel::new([
             ModelStep::from(ItemHelpers::function_tool_call("secret", "{}", "n1")),

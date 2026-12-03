@@ -30,7 +30,7 @@ fn deferrable(name: &str, invokes: &Arc<AtomicUsize>) -> FunctionTool {
             }
         },
     )
-    .with_needs_resolution(NeedsResolution::dynamic(|params, _call_id| async move {
+    .needs_resolution(NeedsResolution::dynamic(|params, _call_id| async move {
         params["mode"] == "later"
     }))
 }
@@ -109,7 +109,7 @@ async fn approvals_and_outputs_resolve_one_paused_batch() {
     ]));
     let agent = Agent::new("assistant").model(model.clone()).tools(vec![
         deferrable("render", &invokes),
-        FunctionTool::constant("delete", "d", "deleted").with_needs_resolution(true),
+        FunctionTool::constant("delete", "d", "deleted").needs_resolution(true),
     ]);
 
     let paused = Runner::run(&agent, "go", RunOptions::default())
@@ -231,7 +231,7 @@ async fn schema_3_approvals_still_resume() {
     let agent = Agent::new("assistant")
         .model(model.clone())
         .tools(vec![
-            FunctionTool::constant("delete", "d", "deleted").with_needs_resolution(true)
+            FunctionTool::constant("delete", "d", "deleted").needs_resolution(true)
         ]);
     let paused = Runner::run(&agent, "go", RunOptions::default())
         .await

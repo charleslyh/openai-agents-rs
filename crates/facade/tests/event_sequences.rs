@@ -98,7 +98,7 @@ async fn a_rejecting_input_guardrail_skips_the_body_and_answers_with_its_message
                 Ok(json!("body"))
             }
         })
-        .with_tool_input_guardrails(vec![ToolInputGuardrail::new("g", |_data| async {
+        .input_guardrails(vec![ToolInputGuardrail::new("g", |_data| async {
             ToolGuardrailFunctionOutput::reject_content("blocked", json!(null))
         })])
     };
@@ -121,7 +121,7 @@ async fn a_rejecting_input_guardrail_skips_the_body_and_answers_with_its_message
 
 #[tokio::test]
 async fn an_output_guardrail_rewrites_the_output_the_consumer_sees() {
-    let tool = FunctionTool::constant("t", "t", "secret-123").with_tool_output_guardrails(vec![
+    let tool = FunctionTool::constant("t", "t", "secret-123").output_guardrails(vec![
         ToolOutputGuardrail::new("redact", |_data| async {
             ToolGuardrailFunctionOutput::reject_content("[redacted]", json!(null))
         }),
@@ -174,7 +174,7 @@ async fn a_call_waiting_for_approval_pauses_the_stream_without_an_output() {
                 Ok(json!("ran"))
             }
         })
-        .with_needs_resolution(true)
+        .needs_resolution(true)
     };
     let model = call_then_text("danger");
     let agent = Agent::new("a").model(model.clone()).tools(vec![tool]);

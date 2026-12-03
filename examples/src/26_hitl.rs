@@ -53,7 +53,7 @@ fn get_temperature_tool() -> FunctionTool {
         },
     )
     // Approval can depend on the call: true pauses for a human, false runs at once.
-    .with_needs_resolution(NeedsResolution::dynamic(|params, _call_id| async move {
+    .needs_resolution(NeedsResolution::dynamic(|params, _call_id| async move {
         // Only Oakland needs a human; the predicate sees the raw arguments before the call is made.
         params
             .get("city")

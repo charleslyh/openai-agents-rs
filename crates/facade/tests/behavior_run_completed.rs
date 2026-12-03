@@ -372,8 +372,7 @@ async fn after_a_handoff_the_summary_names_the_agent_that_finished() {
 
 #[tokio::test]
 async fn a_call_waiting_for_approval_interrupts_and_lists_the_call() {
-    let tool =
-        FunctionTool::constant("danger", "needs a person", "ran").with_needs_resolution(true);
+    let tool = FunctionTool::constant("danger", "needs a person", "ran").needs_resolution(true);
     let agent = Agent::new("a")
         .model(call_then_text("danger"))
         .tools(vec![tool]);

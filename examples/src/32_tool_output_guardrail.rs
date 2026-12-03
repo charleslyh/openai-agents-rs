@@ -79,7 +79,7 @@ fn lookup_customer() -> FunctionTool {
         },
     )
     // The tool returns the PII untouched; the guardrail is the only protection.
-    .with_tool_output_guardrails(vec![pii_redactor()])
+    .output_guardrails(vec![pii_redactor()])
 }
 
 #[tokio::main]

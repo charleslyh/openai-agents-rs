@@ -124,13 +124,13 @@ impl FunctionTool {
     }
 
     /// Run `guardrails` before the tool body (Python: `tool_input_guardrails`).
-    pub fn with_tool_input_guardrails(mut self, guardrails: Vec<ToolInputGuardrail>) -> Self {
+    pub fn input_guardrails(mut self, guardrails: Vec<ToolInputGuardrail>) -> Self {
         self.tool_input_guardrails = guardrails;
         self
     }
 
     /// Run `guardrails` on the tool result (Python: `tool_output_guardrails`).
-    pub fn with_tool_output_guardrails(mut self, guardrails: Vec<ToolOutputGuardrail>) -> Self {
+    pub fn output_guardrails(mut self, guardrails: Vec<ToolOutputGuardrail>) -> Self {
         self.tool_output_guardrails = guardrails;
         self
     }
@@ -138,19 +138,19 @@ impl FunctionTool {
     /// Limit each invocation to `seconds` (Python: `timeout_seconds`).
     ///
     /// Must be finite and greater than zero; this is checked when the run starts.
-    pub fn with_timeout(mut self, seconds: f64) -> Self {
+    pub fn timeout(mut self, seconds: f64) -> Self {
         self.timeout_seconds = Some(seconds);
         self
     }
 
     /// Choose what a timeout does (Python: `timeout_behavior`).
-    pub fn with_timeout_behavior(mut self, behavior: ToolTimeoutBehavior) -> Self {
+    pub fn timeout_behavior(mut self, behavior: ToolTimeoutBehavior) -> Self {
         self.timeout_behavior = behavior;
         self
     }
 
     /// Format the timeout message sent to the model (Python: `timeout_error_function`).
-    pub fn with_timeout_error_function<F>(mut self, f: F) -> Self
+    pub fn timeout_message<F>(mut self, f: F) -> Self
     where
         F: Fn(&RunContextWrapper, &AgentsError) -> String + Send + Sync + 'static,
     {
@@ -159,8 +159,11 @@ impl FunctionTool {
     }
 
     /// Format tool errors for the model with `f` instead of the default message
-    /// (shorthand for `ToolFailureHandling::custom(f)`).
-    pub fn with_failure_error_function<F>(mut self, f: F) -> Self
+    /// (Python: `failure_error_function`).
+    ///
+    /// Shorthand for `on_failure(ToolFailureHandling::custom(f))`; `raise_on_error()` is the
+    /// other handler worth its own name.
+    pub fn on_failure<F>(mut self, f: F) -> Self
     where
         F: Fn(&RunContextWrapper, &AgentsError) -> String + Send + Sync + 'static,
     {
@@ -169,20 +172,22 @@ impl FunctionTool {
     }
 
     /// Abort the run when this tool errors (Python: `failure_error_function=None`).
+    ///
+    /// Shorthand for `on_failure(ToolFailureHandling::Raise)`.
     pub fn raise_on_error(mut self) -> Self {
         self.failure_error_function = ToolFailureHandling::Raise;
         self
     }
 
     /// Enable or disable the tool statically or per turn (Python: `is_enabled`).
-    pub fn with_is_enabled(mut self, enabled: impl Into<ToolEnabled>) -> Self {
+    pub fn enabled(mut self, enabled: impl Into<ToolEnabled>) -> Self {
         self.is_enabled = enabled.into();
         self
     }
 
     /// Pause every call (`true`/`false`), or per call via [`NeedsResolution::dynamic`], before
     /// resolution.
-    pub fn with_needs_resolution(mut self, needs: impl Into<NeedsResolution>) -> Self {
+    pub fn needs_resolution(mut self, needs: impl Into<NeedsResolution>) -> Self {
         self.needs_resolution = needs.into();
         self
     }

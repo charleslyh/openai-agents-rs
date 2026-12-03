@@ -146,7 +146,7 @@ async fn a_paused_run_remembers_what_was_loaded() {
     let build = |model: Arc<ScriptedModel>| {
         agent(model).tools(vec![
             FunctionTool::constant("ping", "Ping", "pong"),
-            FunctionTool::constant("delete", "Delete", "d").with_needs_resolution(true),
+            FunctionTool::constant("delete", "Delete", "d").needs_resolution(true),
         ])
     };
     let paused = Runner::run(&build(model.clone()), "go", RunOptions::default())
@@ -184,7 +184,7 @@ async fn an_older_state_without_the_field_loads_with_nothing_loaded() {
     ]));
     let build = |model: Arc<ScriptedModel>| {
         agent(model).tools(vec![
-            FunctionTool::constant("delete", "Delete", "d").with_needs_resolution(true)
+            FunctionTool::constant("delete", "Delete", "d").needs_resolution(true)
         ])
     };
     let paused = Runner::run(&build(model.clone()), "go", RunOptions::default())

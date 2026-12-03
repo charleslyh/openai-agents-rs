@@ -30,7 +30,7 @@ fn probe_tool(seen: &Seen, needs_resolution: bool) -> FunctionTool {
             }
         },
     )
-    .with_needs_resolution(needs_resolution)
+    .needs_resolution(needs_resolution)
 }
 
 fn helper(seen: &Seen, needs_resolution: bool) -> Agent {

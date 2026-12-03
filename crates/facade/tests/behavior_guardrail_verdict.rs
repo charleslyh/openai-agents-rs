@@ -207,7 +207,7 @@ async fn verdicts_survive_a_run_state_round_trip() {
         .model(model)
         .input_guardrails(vec![redactor()])
         .tools(vec![
-            FunctionTool::constant("pay", "pay", "ok").with_needs_resolution(true)
+            FunctionTool::constant("pay", "pay", "ok").needs_resolution(true)
         ]);
     let result = Runner::run(&agent, "card 4111-1111-1111-1111", RunOptions::new())
         .await

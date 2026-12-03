@@ -27,7 +27,7 @@ fn deploy_tool(runs: &Arc<AtomicUsize>) -> FunctionTool {
             }
         },
     )
-    .with_needs_resolution(true)
+    .needs_resolution(true)
 }
 
 fn agent(runs: &Arc<AtomicUsize>, model: Arc<ScriptedModel>) -> Agent {

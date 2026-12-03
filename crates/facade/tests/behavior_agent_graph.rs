@@ -15,7 +15,7 @@ fn model() -> Arc<ScriptedModel> {
 fn tools(extra: bool) -> Vec<FunctionTool> {
     let mut tools = vec![
         FunctionTool::constant("read", "read", "r"),
-        FunctionTool::constant("delete", "delete", "d").with_needs_resolution(true),
+        FunctionTool::constant("delete", "delete", "d").needs_resolution(true),
     ];
     if extra {
         tools.push(FunctionTool::constant("format_disk", "format", "f"));

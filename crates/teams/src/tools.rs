@@ -51,7 +51,7 @@ trait TeamTool {
 impl TeamTool for FunctionTool {
     fn team_tool(self) -> Self {
         self.require::<TeamHandle>()
-            .with_failure_error_function(|_ctx, error| match error {
+            .on_failure(|_ctx, error| match error {
                 AgentsError::Tool { message, .. } => message.clone(),
                 _ => DEFAULT_TOOL_ERROR_MESSAGE.to_string(),
             })
@@ -332,7 +332,7 @@ pub(crate) fn submit_plan_tool(gated: &[String]) -> FunctionTool {
             }
         },
     )
-    .with_needs_resolution(true)
+    .needs_resolution(true)
     .team_tool()
 }
 
