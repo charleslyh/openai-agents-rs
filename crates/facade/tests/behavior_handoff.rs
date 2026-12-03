@@ -175,7 +175,7 @@ async fn handoffs_can_form_a_cycle() {
     let billing = Agent::new("Billing")
         .model(billing_model.clone())
         .handoffs(vec![
-            handoff_to_name("Triage").with_tool_description("Back to triage")
+            handoff_to_name("Triage").tool_description("Back to triage")
         ]);
     let triage = Agent::new("Triage")
         .model(triage_model.clone())

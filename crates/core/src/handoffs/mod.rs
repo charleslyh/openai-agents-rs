@@ -109,25 +109,25 @@ impl std::fmt::Debug for Handoff {
 
 impl Handoff {
     /// Attach an input filter (Python: `handoff(agent, input_filter=...)`).
-    pub fn with_input_filter(mut self, filter: HandoffInputFilter) -> Self {
+    pub fn input_filter(mut self, filter: HandoffInputFilter) -> Self {
         self.input_filter = Some(filter);
         self
     }
 
     /// Override `RunConfig.nest_handoff_history` for this handoff only.
-    pub fn with_nest_handoff_history(mut self, nest: bool) -> Self {
+    pub fn nest_handoff_history(mut self, nest: bool) -> Self {
         self.nest_handoff_history = Some(nest);
         self
     }
 
     /// Enable or disable the handoff statically or per turn (Python: `handoff(is_enabled=...)`).
-    pub fn with_is_enabled(mut self, enabled: impl Into<ToolEnabled>) -> Self {
+    pub fn enabled(mut self, enabled: impl Into<ToolEnabled>) -> Self {
         self.is_enabled = enabled.into();
         self
     }
 
     /// Run `f(context)` when the handoff is invoked (Python: `on_handoff` without `input_type`).
-    pub fn with_on_handoff<F, Fut>(mut self, f: F) -> Self
+    pub fn on_handoff<F, Fut>(mut self, f: F) -> Self
     where
         F: Fn(RunContextWrapper) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<(), AgentsError>> + Send + 'static,
@@ -139,7 +139,7 @@ impl Handoff {
     /// Run `f(context, input)` with the model-provided arguments (Python: `on_handoff` with
     /// `input_type`). `schema` is advertised as the handoff tool's parameters, after being made
     /// strict, and the call arguments must parse as JSON.
-    pub fn with_on_handoff_input<F, Fut>(mut self, schema: Value, f: F) -> Result<Self, AgentsError>
+    pub fn on_handoff_input<F, Fut>(mut self, schema: Value, f: F) -> Result<Self, AgentsError>
     where
         F: Fn(RunContextWrapper, Value) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = Result<(), AgentsError>> + Send + 'static,
@@ -153,13 +153,13 @@ impl Handoff {
     }
 
     /// Override the tool name shown to the model.
-    pub fn with_tool_name(mut self, name: impl Into<String>) -> Self {
+    pub fn tool_name(mut self, name: impl Into<String>) -> Self {
         self.tool_name = name.into();
         self
     }
 
     /// Override the tool description shown to the model.
-    pub fn with_tool_description(mut self, description: impl Into<String>) -> Self {
+    pub fn tool_description(mut self, description: impl Into<String>) -> Self {
         self.tool_description = description.into();
         self
     }

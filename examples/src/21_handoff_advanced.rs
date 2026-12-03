@@ -8,7 +8,7 @@
 //!   handing off, and runs your callback with the parsed arguments (log it, open a ticket).
 //! * [`input_filter`] -- `with_input_filter` rewrites the conversation before the next agent gets
 //!   it: drop tool noise, trim to the last few turns, remove what it must not know.
-//! * [`dynamic_availability`] -- `with_is_enabled(ToolEnabled::dynamic(..))` decides from the run
+//! * [`dynamic_availability`] -- `enabled(ToolEnabled::dynamic(..))` decides from the run
 //!   context whether a handoff exists this turn. A disabled handoff is not in the model's tool
 //!   list at all, so it cannot be chosen by mistake or by prompt injection.
 //!
@@ -52,7 +52,7 @@ async fn with_custom_tool_name() -> ExampleResult {
         .model(common::model()?)
         .model_settings(common::model_settings())
         // KEYPOINT: `with_tool_name` replaces the generated `transfer_to_<agent>`.
-        .handoffs(vec![handoff(billing).with_tool_name("escalate_to_billing")]);
+        .handoffs(vec![handoff(billing).tool_name("escalate_to_billing")]);
 
     Runner::run(
         &triage,
@@ -81,7 +81,7 @@ async fn with_typed_arguments() -> ExampleResult {
     let captured = Arc::new(Mutex::new(Vec::<Value>::new()));
     let sink = Arc::clone(&captured);
     let to_refunds = handoff(refunds)
-        .with_on_handoff_input(
+        .on_handoff_input(
             json!({
                 "type": "object",
                 "properties": {"reason": {"type": "string", "description": "Why this is a refund case."}},
@@ -134,7 +134,7 @@ async fn with_input_filter() -> ExampleResult {
         .model_settings(common::model_settings());
 
     let trace = Trace::new();
-    let to_refunds = handoff(refunds).with_input_filter(handoff_input_filter(|mut data| async move {
+    let to_refunds = handoff(refunds).input_filter(handoff_input_filter(|mut data| async move {
         data.pre_handoff_items.clear();
         data.new_items.clear();
         Ok(data)
@@ -172,7 +172,7 @@ struct Customer {
     plan: &'static str,
 }
 
-/// `with_is_enabled(ToolEnabled::dynamic(..))` decides per run, from the run context, whether a
+/// `enabled(ToolEnabled::dynamic(..))` decides per run, from the run context, whether a
 /// handoff is offered at all. Disabled means absent from the model's tool list -- it cannot be
 /// chosen by mistake or by prompt injection, unlike a handoff that exists but is merely refused.
 async fn with_dynamic_availability() -> ExampleResult {
@@ -182,8 +182,9 @@ async fn with_dynamic_availability() -> ExampleResult {
             .instructions("Answer questions about contracts and disputes briefly.")
             .model(common::model()?)
             .model_settings(common::model_settings());
-        let to_legal = handoff(legal).with_is_enabled(ToolEnabled::dynamic(|ctx, _agent| async move {
-            ctx.context::<Customer>().is_some_and(|c| c.plan == "enterprise")
+        let to_legal = handoff(legal).enabled(ToolEnabled::dynamic(|ctx, _agent| async move {
+            ctx.context::<Customer>()
+                .is_some_and(|c| c.plan == "enterprise")
         }));
         let triage = Agent::new("Triage")
             .instructions("Route contract questions to Legal by handing off.")
@@ -202,7 +203,7 @@ async fn with_dynamic_availability() -> ExampleResult {
         .await?;
 
         print::tag_block(
-            &format!("with_is_enabled ({plan} plan)"),
+            &format!("enabled ({plan} plan)"),
             &format!("tools offered to the model: {:?}", trace.calls()[0].tools),
         );
     }

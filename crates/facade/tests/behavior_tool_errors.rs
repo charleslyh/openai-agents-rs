@@ -294,7 +294,7 @@ async fn handoff_input_filter_rewrites_next_agent_input() {
     )]));
     let a = Agent::new("A")
         .model(a_model)
-        .handoffs(vec![handoff(b).with_input_filter(filter)]);
+        .handoffs(vec![handoff(b).input_filter(filter)]);
     Runner::run(&a, "hello", RunOptions::default())
         .await
         .expect("run");
@@ -346,7 +346,7 @@ async fn on_handoff_receives_parsed_input_and_schema_is_advertised() {
         "required": ["reason"]
     });
     let h = handoff(b)
-        .with_on_handoff_input(schema, move |_ctx, input| {
+        .on_handoff_input(schema, move |_ctx, input| {
             let sink = Arc::clone(&sink);
             async move {
                 *sink.lock().unwrap() = Some(input);
@@ -372,7 +372,7 @@ async fn on_handoff_without_input_runs_and_bad_json_is_behavior_error() {
     let b = Agent::new("B").model(Arc::new(ScriptedModel::new([ModelStep::from(
         ItemHelpers::text_message("b"),
     )])));
-    let h = handoff(b).with_on_handoff(move |_ctx| {
+    let h = handoff(b).on_handoff(move |_ctx| {
         let c = Arc::clone(&c);
         async move {
             c.fetch_add(1, Ordering::SeqCst);
@@ -392,7 +392,7 @@ async fn on_handoff_without_input_runs_and_bad_json_is_behavior_error() {
 
     let b2 = Agent::new("B2").model(Arc::new(ScriptedModel::new([])));
     let h2 = handoff(b2)
-        .with_on_handoff_input(
+        .on_handoff_input(
             json!({"type": "object", "properties": {}}),
             |_c, _i| async { Ok(()) },
         )
@@ -418,7 +418,7 @@ async fn on_handoff_without_input_runs_and_bad_json_is_behavior_error() {
 async fn dynamic_is_enabled_hides_tools_and_handoffs() {
     use opai_agents::{RunContextWrapper, ToolEnabled};
     let b = Agent::new("B").model(Arc::new(ScriptedModel::new([])));
-    let hidden_handoff = handoff(b).with_is_enabled(false);
+    let hidden_handoff = handoff(b).enabled(false);
     let flagged =
         FunctionTool::constant("flagged", "f", "x").enabled(ToolEnabled::dynamic(
             |ctx: RunContextWrapper, _agent| async move {
@@ -849,7 +849,7 @@ async fn nest_handoff_history_defaults_and_overrides() {
     a.handoffs = a
         .handoffs
         .into_iter()
-        .map(|h| h.with_nest_handoff_history(true))
+        .map(|h| h.nest_handoff_history(true))
         .collect();
     Runner::run(&a, "hi", RunOptions::default())
         .await
@@ -864,7 +864,7 @@ async fn nest_handoff_history_defaults_and_overrides() {
     a.handoffs = a
         .handoffs
         .into_iter()
-        .map(|h| h.with_input_filter(opai_agents::handoff_input_filter(|d| async move { Ok(d) })))
+        .map(|h| h.input_filter(opai_agents::handoff_input_filter(|d| async move { Ok(d) })))
         .collect();
     let mut options = RunOptions::default();
     options.run_config = {
