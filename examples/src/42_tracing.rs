@@ -1,7 +1,11 @@
 //! Tracing
 //!
-//! Shows how to receive the structure of a run as spans (agent, turn, generation, function, ...):
-//! a custom `TracingProcessor` replaces the default exporters and gets every span as it starts
+//! A failed or slow run is hard to debug from logs alone once it spans several turns and tool
+//! calls: you need the shape of what happened, not just text. Spans give you that shape (agent,
+//! turn, generation, function, ...) as the run executes, so you can plug them into your own
+//! observability backend instead of guessing from printed output after the fact.
+//!
+//! A custom `TracingProcessor` replaces the default exporters and gets every span as it starts
 //! and ends. Here each finished span is printed; a real one would send spans to your backend.
 //!
 //! Observe: One line per span, printed when the span ends, so children come before parents:

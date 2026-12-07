@@ -1,10 +1,18 @@
 //! Input guardrail
 //!
-//! Shows how to refuse a request before it costs a model answer:
-//! * An input guardrail inspects what the *user sent*; it runs alongside the first model call,
-//!   so a blocked request adds little latency.
+//! Shows how to refuse a request before its answer reaches the caller:
+//! * An input guardrail inspects what the *user sent*; by default (`run_in_parallel: true`) it
+//!   runs alongside the first model call rather than before it, so a blocked request adds little
+//!   latency.
 //! * When it trips, the run ends with `AgentsError::InputGuardrailTripwire`, which callers
 //!   handle apart from other failures.
+//!
+//! **Does this save the cost of that first model call?** Not by default: "alongside" means the
+//! model call has already been sent to the provider by the time the guardrail's own check
+//! finishes, so that call is made (and billed) either way -- what you save is the latency of
+//! running them sequentially, and the risk of the model's answer reaching the user. To stop the
+//! model call itself from going out, build the guardrail with `.run_in_parallel(false)`, which
+//! runs it to completion first, at the cost of adding its latency to every request.
 //!
 //! The guardrail is a keyword check so the example stays readable; a real one would call a classifier.
 //!

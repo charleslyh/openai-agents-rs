@@ -4,6 +4,11 @@
 //! specialist. After the handoff the specialist answers the user directly, so the agent that
 //! produced the answer (`last_agent_name`) is not the one the run started with.
 //!
+//! By default the specialist receives the *entire* history, including Triage's own tool calls and
+//! the handoff call itself -- not just the user's original message. If the specialist must not see
+//! that (an internal note, a tool result meant only for Triage), see `handoff_advanced`'s
+//! `input_filter`, which rewrites what the next agent receives.
+//!
 //! Observe: `last agent: Billing`, and the conversation shows a `transfer_to_billing` call under
 //!   `[agent(Triage)]` before the answer under `[agent(Billing)]`. `last agent: Triage` means no
 //!   handoff took place.

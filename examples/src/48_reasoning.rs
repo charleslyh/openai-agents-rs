@@ -1,6 +1,8 @@
 //! Thinking / reasoning
 //!
-//! Two parts: asking the model to think, and reading what it thought.
+//! A reasoning model's answer is easier to trust and debug when you can see the thinking that led
+//! to it, instead of only the final text. This covers the two parts needed to get that: asking
+//! the model to think, and reading what it thought.
 //!
 //! - **Asking**: `RunOptions::reasoning(..)` sets a typed `Reasoning`. The adapter maps it per API:
 //!   the Responses API gets the `reasoning` object (`effort`, `summary`), Chat Completions gets

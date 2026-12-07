@@ -1,6 +1,9 @@
 //! Run settings
 //!
-//! Shows where per-run knobs live, leaving the agent unchanged:
+//! The same agent is often reused by callers with different needs: one wants deterministic,
+//! cheap answers, another needs resilience against a flaky provider, another needs a hard stop on
+//! a run that keeps calling tools instead of finishing. These knobs are per-run rather than baked
+//! into the agent, so one definition serves all of them:
 //! * `ModelSettings` (temperature, retry policy for transient errors) in `RunConfig`.
 //! * `RunOptions::max_turns`, a safety net against a run that never finishes.
 //!

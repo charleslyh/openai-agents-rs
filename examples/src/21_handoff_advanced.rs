@@ -1,7 +1,10 @@
 //! Handoffs under control: name, arguments, history and availability
 //!
-//! `handoff` shows the plain form. A handoff is also a tool the model calls, and four things
-//! about it can be set independently; each function below isolates one:
+//! `handoff` shows the plain form, which is enough for a simple transfer. Production use often
+//! needs more control over it: an audit trail of *why* the model handed off, a next agent that
+//! sees a cleaned-up history instead of the previous agent's tool noise, or a transfer that only
+//! exists for some plans or roles. A handoff is also a tool the model calls, and four things about
+//! it can be set independently to cover these cases; each function below isolates one:
 //!
 //! * [`custom_tool_name`] -- `with_tool_name` replaces the generated `transfer_to_<agent>`.
 //! * [`handoff_arguments`] -- `with_on_handoff_input(schema, ..)` makes the model say *why* it is

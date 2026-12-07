@@ -8,6 +8,13 @@
 //!
 //! A cancelled run has no final output and is not an error.
 //!
+//! "Does not keep billing" is about your side of the connection, not the provider's: `Immediate`
+//! aborts the task reading the response stream, so your process stops waiting on and paying
+//! attention to it, but a provider that already generated and sent tokens before the abort reached
+//! it may still count them on its end. The SDK cannot un-bill a token the provider already
+//! produced; cancel as soon as you know you want to, since every token generated first is
+//! out of your hands either way.
+//!
 //! Observe: The story stops after about 25 text deltas, and the last note reads `cancelled=true`,
 //!   with no final output. Without the `cancel` call the story would run to its full length.
 //!

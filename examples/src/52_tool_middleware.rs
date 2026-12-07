@@ -7,6 +7,12 @@
 //! Here the middleware caches `get_weather`: the first call for a city reaches the tool, a repeat
 //! with the same arguments is answered from the cache (`"cached": true`) without running it.
 //!
+//! The cache key here is only the tool's arguments (the city), in one process-wide map -- it does
+//! not include anything from `ctx`. That is fine for this stateless, non-sensitive example, but
+//! copy it into a multi-tenant tool (one process serving many users/orgs) and every tenant now
+//! reads every other tenant's cached results. Fold the relevant identity out of `ctx` into the key
+//! wherever a cache could cross a boundary that matters.
+//!
 //! Observe: On a repeated city the second `get_weather` output carries `"cached": true` and the
 //!   tool body did not run. Different cities each reach the tool.
 //!

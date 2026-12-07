@@ -3,6 +3,11 @@
 //! Shows a synthesizer that delegates to specialist agents by calling them as tools:
 //! * `Agent::as_tool` wraps a translator so the synthesizer can call it; the translator runs a
 //!   full nested run and its final output comes back as the tool result.
+//!
+//! Each call is an independent, one-shot nested run: `AsToolConfig` controls what *context* it
+//! gets (inherit the outer run's, isolate it, or pass an explicit value) but there is no session
+//! wired in, so a second call to the same tool does not remember the first one. If the specialist
+//! needs to recall earlier calls, give it a session explicitly through the context you pass in.
 //! * Unlike a handoff, the synthesizer stays in charge: it gets each translation back as a tool
 //!   result and decides what to do next, including writing the final answer itself.
 //!

@@ -1,6 +1,9 @@
 //! Lifecycle hooks
 //!
-//! Shows how to observe a run without changing it (logging, metrics, progress display):
+//! Shows how to observe a run without changing it (logging, metrics, progress display). Pick the
+//! scope that matches what you are watching: a dashboard tracking one multi-agent run end-to-end
+//! needs the run-wide view, while metrics scoped to a single agent (e.g. one team member's
+//! latency) should not have to filter another agent's events out.
 //! * `RunHooks`, set per run on `RunOptions`, sees every agent in the run.
 //! * `AgentHooks`, set on one agent, fires only while that agent is active.
 //! * Every method has a no-op default, so implement only what you need.

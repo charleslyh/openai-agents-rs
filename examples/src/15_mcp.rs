@@ -6,6 +6,12 @@
 //! * A `ToolFilter` hides `mcp_admin_reset`, because you do not control what a third-party
 //!   server offers.
 //!
+//! `ToolFilter` only answers "is this tool offered at all". It does not make the tools you do
+//! allow trustworthy: a third-party server's tool *descriptions* go into the model's context the
+//! same way your own tools' do, so a malicious or compromised server can try prompt injection
+//! through them, not just through tool output. Treat an MCP server you do not control like any
+//! other untrusted input source.
+//!
 //! To stay self-contained, the server half is this same executable re-run with `--mcp-server`:
 //! a tiny JSON-RPC server with three fixed tools. In a real project it would be someone else's
 //! program (for example `npx some-mcp-server`).

@@ -7,6 +7,12 @@
 //!   with `team_wait` and summarises.
 //! * A `Budget` caps how much the model may spend on teammates.
 //!
+//! Hitting a limit refuses the *next* thing that would exceed it -- creating one more teammate,
+//! starting one more run, sending one oversized message -- reported once as
+//! `TeamEvent::BudgetExceeded`; it does not reach back and stop a teammate already running. Plan
+//! the budget for how much concurrent/total work you want to allow, not as a kill switch for work
+//! already in flight.
+//!
 //! Observe: Teammates are created and listed as they work in the background, their messages and
 //!   tasks appear while the lead waits, and the lead's final answer weighs both positions. The
 //!   budget limits how many teammates it can create.
