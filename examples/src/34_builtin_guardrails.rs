@@ -81,10 +81,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
             // Refusals arrive as an error that names the guard that tripped.
             Err(AgentsError::InputGuardrailTripwire(e)) => {
-                print::tag(
-                    "refused",
-                    &format!("{shown}\n-> by `{}`", e.result.guardrail_name),
-                );
+                print::tag("refused", &format!("<{}> {shown}", e.result.guardrail_name));
             }
             Err(e) => return Err(e.into()),
         }
