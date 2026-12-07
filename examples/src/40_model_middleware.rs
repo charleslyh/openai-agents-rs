@@ -37,7 +37,7 @@ use opai_agents::{
 use serde_json::Value;
 
 /// Replaces every word that looks like an e-mail address.
-struct RedactEmails;
+struct RedactEmailsInAnyContentOrText;
 
 // Cross-cutting rules (redaction, prompt additions, caps) belong here rather than in every agent.
 
@@ -65,7 +65,7 @@ fn redact_value(value: &mut Value) {
 }
 
 #[async_trait]
-impl ModelMiddleware for RedactEmails {
+impl ModelMiddleware for RedactEmailsInAnyContentOrText {
     fn name(&self) -> &str {
         "redact_emails"
     }
@@ -82,10 +82,10 @@ impl ModelMiddleware for RedactEmails {
 }
 
 /// Appends a fixed line to the system instructions.
-struct AddNote(&'static str);
+struct AppendNoteAfterInstructions(&'static str);
 
 #[async_trait]
-impl ModelMiddleware for AddNote {
+impl ModelMiddleware for AppendNoteAfterInstructions {
     fn name(&self) -> &str {
         "add_note"
     }
@@ -118,14 +118,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             RunConfig::default().with_model(
                 ModelOptions::new()
                     // Order matters: each middleware sees the previous one's output.
-                    .middleware(RedactEmails)
-                    .middleware(AddNote("Never repeat personal data.")),
+                    .middleware(RedactEmailsInAnyContentOrText)
+                    .middleware(AppendNoteAfterInstructions("Never repeat personal data.")),
             ),
         )
         .hooks(trace.clone() as Arc<dyn RunHooks>);
 
     let input = "Write to alice@example.com about the invoice.";
     print::user(input);
+
     let result = Runner::run(&agent, input, options).await?;
     print::run_items(&result);
 
