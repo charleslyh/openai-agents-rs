@@ -18,7 +18,7 @@ mod common;
 
 use common::print;
 
-use opai_agents::{Agent, FunctionTool, RunOptions, Runner};
+use opai_agents::{function_tool, Agent, RunOptions, Runner, ToolContext};
 
 /// The user context carried through the run.
 // Not sent to the model: only what a tool returns is.
@@ -26,28 +26,25 @@ struct Tenant {
     id: String,
 }
 
+/// Return the current tenant id from the run context.
+// `ToolContext` as the first parameter, with no other parameters after it, declares no
+// model-visible arguments: the tenant comes from the context, not from the model.
+#[function_tool]
+async fn tenant_id(ctx: ToolContext) -> String {
+    // An `Option`: nothing guarantees this run was started with a `Tenant`.
+    ctx.run_context
+        .context::<Tenant>()
+        .map(|t| t.id.clone())
+        .unwrap_or_else(|| "unknown".into())
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // `()` declares no parameters: the tenant comes from the context, not from the model.
-    let tool = FunctionTool::typed(
-        "tenant_id",
-        "Return the current tenant id from the run context.",
-        |ctx, ()| async move {
-            // An `Option`: nothing guarantees this run was started with a `Tenant`.
-            let id = ctx
-                .run_context
-                .context::<Tenant>()
-                .map(|t| t.id.clone())
-                .unwrap_or_else(|| "unknown".into());
-            Ok(serde_json::json!(id))
-        },
-    );
-
     let agent = Agent::new("Assistant")
         .instructions("Answer briefly. Use tenant_id for questions about the current tenant.")
         .model(common::model()?)
         .model_settings(common::model_settings())
-        .tools(vec![tool]);
+        .tools(vec![tenant_id()]);
 
     // Per run, so one agent serves every tenant.
     let options = RunOptions::new().context(Tenant { id: "acme".into() });
