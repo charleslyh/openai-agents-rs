@@ -4,24 +4,29 @@
 //! * `CompactingSession` wraps another session and, once the history passes a trigger, replaces
 //!   old exchanges with a model-written summary. The newest exchange(s) stay verbatim.
 //! * The agent code does not change; it only receives a different `Session`.
-//! * `ModelSummarizer::hooks` reports `[compacting]` when a compaction starts and `[compacted]`
-//!   with the notes it wrote, so you can see when it fires and what it produced.
-//! * `[model input]`, printed from `RunHooks::on_llm_start`, is the real proof: it is the exact
-//!   item list *that* run sends to the model, read back from the same `input_items` the model
-//!   request carries.
+//!
+//! Two hooks, for two different jobs you would reach for in production, not two views of the
+//! same event:
+//! * `ModelSummarizer::hooks` (`CompactionLog`, a `SummarizerHooks`) is for watching the
+//!   summarizer itself: did it fire, and is the summary it wrote actually usable? A summary that
+//!   silently drops something important is a real failure mode worth monitoring for, and this is
+//!   the only hook that sees the model-written notes directly.
+//! * `RunOptions::hooks` (`ModelInputLog`, a `RunHooks`) is for a different question:
+//!   regardless of what the summarizer *reported*, what did this run actually *send* to the
+//!   model? This is what you would wire up to confirm compaction is really keeping requests
+//!   inside your token budget, independent of whether the summarizer's own log is trustworthy.
 //!
 //! Compaction happens when a run's exchange is *saved*, not when it is read, so it can only
 //! shrink the *next* run's input — the run that triggers it still sees the full history. That is
 //! why there are five questions, not four: the fourth is where the trigger fires (`[compacting]` /
-//! `[compacted]` appear after its answer), and the fifth is the one whose `[model input]` actually
-//! shows the shrunk history, proving the summary reached a real model call rather than just a log.
+//! `[compacted]` appear after its answer), and the fifth is where `[model input]` shows the
+//! shrunk history take effect.
 //!
 //! Observe: `[model input]` grows for the first four runs (run 4's still shows every raw exchange,
 //!   because the trigger fires *after* that run reads its input). Then `[compacting]` /
 //!   `[compacted]` appear while run 4 is saved. Run 5's `[model input]` is short again: a `[user]`
 //!   item whose text starts with `<conversation_summary>` (the notes `[compacted]` showed),
-//!   followed by the one kept exchange and the new question — direct evidence the summary replaced
-//!   the old items in a request that was actually sent.
+//!   followed by the one kept exchange and the new question.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -43,9 +48,11 @@ use opai_agents::{
 };
 use serde_json::Value;
 
-/// Reports a compaction as it happens, straight from the summarizer: when it starts and the
-/// notes it wrote. This is the input side — what the summarizer folded — not what the next model
-/// call actually receives; see [`ModelInputLog`] for that.
+/// Watches the summarizer itself: when a compaction starts, and the notes it wrote.
+///
+/// Wire this up in production to catch a bad summary before it does damage -- e.g. alert if
+/// `on_summarize_end` comes back `Err`, or log the notes somewhere you can audit them if a user
+/// later asks "why did the agent forget what I said?".
 struct CompactionLog;
 
 #[async_trait]
@@ -62,12 +69,12 @@ impl SummarizerHooks for CompactionLog {
     }
 }
 
-/// Prints the exact items a model call is about to receive.
+/// Watches what a run actually sends the model, regardless of what the summarizer reported.
 ///
 /// `on_llm_start` fires with the same `input_items` the model request carries, after the session
-/// has already supplied the stored history — summary item included, once one exists. This is the
-/// one place that proves what a run actually sent, as opposed to what `CompactionLog` reports was
-/// folded or written.
+/// has already supplied the stored history — summary item included, once one exists. Wire this up
+/// in production to confirm compaction is really keeping requests inside your token budget (or to
+/// debug one that is not), without trusting the summarizer's own log of what it *meant* to do.
 struct ModelInputLog;
 
 #[async_trait]

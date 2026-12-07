@@ -74,9 +74,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                             }
                             _ => print::tag("origin", "other"),
                         }
-                        if let Some(guardrail) = result.rewritten_by() {
-                            print::tag("rewritten_by", guardrail);
-                        }
                     }
                     RunStatus::Interrupted => print::tag(
                         "interrupted",

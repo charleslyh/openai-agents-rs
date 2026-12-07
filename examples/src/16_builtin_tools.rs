@@ -14,8 +14,11 @@
 //! the reason stays on your side, and the example prints it below the transcript.
 //!
 //! Observe: The calculator and the `notes.txt` read succeed. The `../../etc/passwd`, `/etc/passwd`
-//!   and both fetch calls come back as failures. The `[refused]` and `[reachable]` blocks give the
-//!   reasons and show that private and metadata addresses are refused.
+//!   and both fetch calls come back as failures, with no reason visible to the model. The
+//!   `[refused]` and `[reachable]` blocks below are the *same* checks called directly (not through
+//!   an agent), showing the reasons and confirming private/metadata addresses are refused -- this
+//!   is what you would call from your own validation code, not something the example needs to
+//!   prove to you.
 //!
 //! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
 //!
@@ -61,8 +64,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let result = Runner::run(&agent, input, RunOptions::new()).await?;
     print::run_items(&result);
 
-    // The model gets the reason a read was refused, but never the host directory. The same check
-    // is a public function, so you can ask it yourself...
+    // The model only gets a generic failure, never the reason or the host directory (see the
+    // module doc). Both checks are public functions precisely so you are not limited to that: call
+    // them yourself wherever you want an answer *before* a model is involved -- validating a
+    // user-supplied directory or URL allowlist in a settings UI, or asserting the boundary in your
+    // own tests -- without spending a model call just to find out a path would be refused.
     let reasons: Vec<String> = ["../../etc/passwd", "/etc/passwd"]
         .into_iter()
         .filter_map(|path| {
@@ -73,7 +79,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .collect();
     print::tag_block("refused", &reasons.join("\n"));
 
-    // ...and so is the address check behind `web_fetch`.
     let mut reach = Vec::new();
     for ip in ["93.184.216.34", "169.254.169.254", "127.0.0.1", "10.0.0.5"] {
         let reachable = web_fetch::is_reachable(ip.parse()?);
