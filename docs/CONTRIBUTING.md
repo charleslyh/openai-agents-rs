@@ -64,12 +64,16 @@ Two more, about features:
   tests there must pass the macro's `crate = "..."` override.
 
 Each crate carries an `AGENTS.md` with its own boundary rules and traps
-(`crates/*/AGENTS.md`) — read it before changing that crate.
+(`crates/*/AGENTS.md`) — read it before changing that crate. The examples are a crate too, but a
+different kind of code: `examples/AGENTS.md` records what makes an example worth reading (teach
+how/when/why to use the SDK, not how it is implemented), and it applies to any change under
+`examples/`.
 
 ## Verification before PR
 
 Before changing a crate, read its `AGENTS.md` (`crates/*/AGENTS.md`): it records that crate's
-boundary rules and the non-obvious traps.
+boundary rules and the non-obvious traps. Before changing an example, read
+[`examples/AGENTS.md`](../examples/AGENTS.md).
 
 ```bash
 bash scripts/sync_vendor.sh --check
