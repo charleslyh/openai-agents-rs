@@ -157,7 +157,7 @@ Ordered like the web demo's capability checklist, one knowledge point per exampl
 | 43 | `trace_export` | Output and observability | Batched console/JSONL export and metrics (Rust-only) |
 | 44 | `console` | Output and observability | Live console: spans and the conversation, in a browser (Rust-only) |
 | 45 | `cancel` | Run control | `RunResultStreaming::cancel` |
-| 46 | `settings` | Run control | `ModelSettings` temperature + retry, `max_turns` |
+| 46 | `run_options` | Run control | `RunOptions`: per-run `ModelSettings` overrides and `max_turns` |
 | 47 | `model_retry` | Run control | `ModelRetrySettings`: policies, backoff and `retry-after` (a wrapper injects the failures) |
 | 48 | `reasoning` | Run control | Typed `Reasoning` effort/summary for either API |
 | 49 | `providers` | Run control | `ProviderRegistry`: route model names to several providers (Rust-only) |

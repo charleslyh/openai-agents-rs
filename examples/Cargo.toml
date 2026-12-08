@@ -222,8 +222,8 @@ name = "cancel"
 path = "src/45_cancel.rs"
 
 [[example]]
-name = "settings"
-path = "src/46_settings.rs"
+name = "run_options"
+path = "src/46_run_options.rs"
 
 [[example]]
 name = "model_retry"
