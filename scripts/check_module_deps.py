@@ -133,7 +133,6 @@ TIERS: dict[str, int] = {
     "memory": 2,
     "mcp": 2,
     "model": 2,
-    "model_middleware": 2,
     "context": 2,
     "runtime": 2,
     "result": 2,

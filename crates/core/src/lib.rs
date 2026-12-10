@@ -17,7 +17,6 @@ pub mod lifecycle;
 pub mod mcp;
 pub mod memory;
 pub mod model;
-pub mod model_middleware;
 pub mod model_settings;
 pub mod offload;
 pub mod prelude;
@@ -95,7 +94,6 @@ pub use model::{
     CallModelData, CallModelInputFilter, MissingProvider, Model, ModelInputData, ModelProvider,
     ModelRef, ModelRequest, ModelTracing, MultiProvider,
 };
-pub use model_middleware::ModelMiddleware;
 pub use model_settings::{
     ModelSettings, Reasoning, ReasoningEffort, ReasoningSummary, ToolChoice, Truncation, Verbosity,
 };

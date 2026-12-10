@@ -31,8 +31,7 @@ impl TurnLoop<'_> {
         Ok(response)
     }
 
-    /// The instructions and input items for this call, after `call_model_input_filter` and any
-    /// `ModelMiddleware`.
+    /// The instructions and input items for this call, after `call_model_input_filter`.
     pub(super) async fn model_input(
         &self,
     ) -> Result<(Option<String>, Vec<ResponseInputItem>), AgentsError> {
@@ -44,7 +43,7 @@ impl TurnLoop<'_> {
         };
         // Python (`maybe_filter_model_input`): the filter runs before the LLM hooks and only
         // affects this call.
-        let mut data = match &self.options.run_config.model.input_filter {
+        let data = match &self.options.run_config.model.input_filter {
             Some(filter) => {
                 filter(CallModelData {
                     model_data: data,
@@ -55,13 +54,6 @@ impl TurnLoop<'_> {
             }
             None => data,
         };
-        // Rust-only extension on top of the Python-parity filter above (see
-        // `crate::model_middleware`): each step runs in the order it was added.
-        for middleware in &self.options.run_config.model.middleware {
-            data = middleware
-                .prepare(data, &self.current_agent, &self.context)
-                .await?;
-        }
         Ok((data.instructions, data.input))
     }
 
