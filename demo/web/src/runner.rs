@@ -12,7 +12,7 @@ use axum::response::IntoResponse;
 use opai_agents::teams::Team;
 use opai_agents::{
     AgentsError, CancelMode, CompactingSession, ContextValue, McpServer, Model, RunOptions,
-    RunState, Runner, Session, StreamEvent, ToolExecutionConfig,
+    RunState, Runner, Session, StreamEvent,
 };
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -229,18 +229,18 @@ async fn drive(app: Arc<AppState>, request: RunRequest, emit: Emitter) {
     } else {
         settings.max_turns.unwrap_or(10)
     });
-    options.context = Some(Arc::clone(&ctx) as ContextValue);
+    options
+        .extensions
+        .insert_shared(Arc::clone(&ctx) as ContextValue);
     options.hooks = Some(Arc::new(TimelineHooks));
     options.session = Some(session);
     options.error_handlers = agents::error_handlers();
-    // Set the fields in place: replacing the whole `RunConfig` would drop the trace workflow name
-    // and group id the team put there.
-    options.run_config.tracing.workflow_name = Some(run_id.clone());
-    options.run_config.model.settings = Some(settings.model_settings());
+    // Fields are set in place: `options` already carries the trace workflow name and group id the
+    // team put there, and plain field assignment edits one field without touching the rest.
+    options.tracing.workflow_name = Some(run_id.clone());
+    options.model_settings = Some(settings.model_settings());
     if let Some(n) = settings.tool_concurrency {
-        options.run_config.tools.execution = Some(ToolExecutionConfig {
-            max_function_tool_concurrency: Some(n),
-        });
+        options.tools.max_concurrency = Some(n);
     }
 
     let mut streamed = match start {

@@ -40,7 +40,7 @@ async fn tool_receives_user_context() {
     let agent = Agent::new("ctx").model(model).tools(vec![tool]);
 
     let mut opts = RunOptions::default();
-    opts.context = Some(Arc::new(Tenant { id: "acme".into() }));
+    opts.extensions.insert(Tenant { id: "acme".into() });
     let _ = Runner::run(&agent, "go", opts).await.expect("run");
     assert_eq!(*seen.lock().unwrap(), Some("acme".to_string()));
 }
@@ -85,8 +85,8 @@ async fn tools_read_several_typed_extensions() {
     let agent = Agent::new("ext").model(model).tools(vec![tool]);
 
     let opts = RunOptions::new()
-        .with(Tenant { id: "acme".into() })
-        .with(UserId(7));
+        .insert_context(Tenant { id: "acme".into() })
+        .insert_context(UserId(7));
     let _ = Runner::run(&agent, "go", opts).await.expect("run");
     assert_eq!(*seen.lock().unwrap(), Some(("acme".to_string(), 7)));
 }
@@ -116,8 +116,8 @@ async fn single_context_value_and_extensions_coexist() {
     let agent = Agent::new("ext").model(model).tools(vec![tool]);
 
     let opts = RunOptions::new()
-        .context(Tenant { id: "acme".into() })
-        .with(5u32);
+        .insert_context(Tenant { id: "acme".into() })
+        .insert_context(5u32);
     let _ = Runner::run(&agent, "go", opts).await.expect("run");
     assert_eq!(
         *seen.lock().unwrap(),
@@ -161,7 +161,7 @@ async fn dynamic_instructions_see_context() {
         });
 
     let mut opts = RunOptions::default();
-    opts.context = Some(Arc::new(Tenant { id: "acme".into() }));
+    opts.extensions.insert(Tenant { id: "acme".into() });
     let _ = Runner::run(&agent, "go", opts).await.expect("run");
 
     let calls = model.calls();
@@ -401,7 +401,7 @@ async fn run_config_guardrails_apply() {
     )]));
     let agent = Agent::new("plain").model(model);
     let mut opts = RunOptions::default();
-    opts.run_config.input_guardrails = vec![guardrail];
+    opts.input_guardrails = vec![guardrail];
     let err = Runner::run(&agent, "go", opts)
         .await
         .expect_err("tripwire must abort");

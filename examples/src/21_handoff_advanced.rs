@@ -200,7 +200,7 @@ async fn with_dynamic_availability() -> ExampleResult {
             &triage,
             "We need to review our contract.",
             RunOptions::new()
-                .context(Customer { plan })
+                .insert_context(Customer { plan })
                 .hooks(Arc::clone(&trace) as Arc<dyn RunHooks>),
         )
         .await?;

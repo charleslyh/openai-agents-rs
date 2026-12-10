@@ -89,7 +89,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .tools(vec![get_city_metrics()]);
 
     // The workflow name groups runs of the same kind in a tracing UI.
-    let options = RunOptions::new().workflow_name("tracing-example");
+    let mut options = RunOptions::new();
+    options.tracing.workflow_name = Some("tracing-example".into());
 
     let input = "Give me the city metrics for Berlin.";
     print::user(input);

@@ -271,7 +271,7 @@ impl TeamShared {
         }
         // `tokio::spawn` does not carry the tracing scope over, so every run is told explicitly
         // which team it belongs to.
-        let tracing = &mut options.run_config.tracing;
+        let tracing = &mut options.tracing;
         tracing.workflow_name = Some(self.name.clone());
         tracing.group_id = Some(self.team_id.clone());
         tracing.metadata = Some(json!({
@@ -280,7 +280,7 @@ impl TeamShared {
             "member": handle.me.as_str(),
             "role": role,
         }));
-        options.with(handle)
+        options.insert_context(handle)
     }
 
     fn role_names(&self) -> String {

@@ -122,7 +122,9 @@ pub fn zero_config_options() -> Result<RunOptions, AgentsError> {
             .or_else(|| registry.default_model().map(str::to_string))
             .unwrap_or_else(|| FALLBACK_MODEL.to_string());
         let provider = registry.into_provider()?;
-        Ok(RunOptions::new().provider(Some(provider)).model(model))
+        Ok(RunOptions::new()
+            .model_provider(Some(provider))
+            .model(model))
     }
     #[cfg(not(feature = "providers"))]
     {

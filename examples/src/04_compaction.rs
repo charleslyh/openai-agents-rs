@@ -5,6 +5,11 @@
 //!   old exchanges with a model-written summary. The newest exchange(s) stay verbatim.
 //! * The agent code does not change; it only receives a different `Session`.
 //!
+//! The notes themselves are a swappable policy, not a hardcoded one: `summarizer()` below picks
+//! `ModelSummarizer::new` (free text) or `::structured` (fixed sections: goal, done, decisions,
+//! facts, open items) from one environment variable, with every other line -- trigger, hooks, the
+//! loop -- unchanged. That is the whole surface for changing what compaction writes.
+//!
 //! Two hooks, for two different jobs you would reach for in production, not two views of the
 //! same event:
 //! * `ModelSummarizer::hooks` (`CompactionLog`, a `SummarizerHooks`) is for watching the
@@ -28,7 +33,8 @@
 //!   item whose text starts with `<conversation_summary>` (the notes `[compacted]` showed),
 //!   followed by the one kept exchange and the new question.
 //!
-//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`.
+//! Requires: `OPENAI_API_KEY`, `OPENAI_MODEL`. Optional: `OPENAI_BASE_URL`,
+//! `COMPACTION_NOTES` (`free` | `structured`, default `free`).
 //!
 //! ```bash
 //! cargo run -p opai-agents-examples --example compaction
@@ -92,6 +98,18 @@ impl RunHooks for ModelInputLog {
     }
 }
 
+/// `ModelSummarizer::new` (free text) or `::structured` (fixed sections), picked by
+/// `COMPACTION_NOTES`. This is the entire surface for changing what compaction writes: the
+/// trigger, the hooks and the run loop below never change.
+fn summarizer() -> Result<ModelSummarizer, Box<dyn std::error::Error>> {
+    let model = common::model()?;
+    let base = match std::env::var("COMPACTION_NOTES").as_deref() {
+        Ok("structured") => ModelSummarizer::structured(model),
+        _ => ModelSummarizer::new(model),
+    };
+    Ok(base.hooks(Arc::new(CompactionLog)))
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let agent = Agent::new("Assistant")
@@ -102,10 +120,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The store holds the full history; `CompactingSession` decides when to fold it.
     let store = InMemorySession::shared("compaction-demo");
 
-    let summarizer =
-        Arc::new(ModelSummarizer::new(common::model()?).hooks(Arc::new(CompactionLog)));
-
-    let session: Arc<dyn Session> = CompactingSession::new(store.clone(), summarizer)
+    let session: Arc<dyn Session> = CompactingSession::new(store.clone(), Arc::new(summarizer()?))
         // The trigger is set low so a compaction shows up within the first four runs.
         .trigger_items(6)
         // Recent turns stay word for word; only older ones are summarized.

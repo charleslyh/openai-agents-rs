@@ -41,7 +41,7 @@ machinery they never touch?*
   - `cancel(Immediate)` stops your reader, not necessarily the provider's billing
     (`45_cancel.rs`);
   - a handoff passes the full history by default, tool noise included (`20_handoff.rs`);
-  - a middlewared cache keyed only on arguments leaks across tenants (`52_tool_middleware.rs`);
+  - a cache keyed only on arguments leaks across tenants (`52_tool_interceptor.rs`);
   - why non-strict mode exists at all, and what `additionalProperties: false` does, with a link to
     the JSON Schema reference (`36_strict_schema.rs`).
 - **Back a claim before writing it.** A comment asserting SDK behavior is worth reading only if it

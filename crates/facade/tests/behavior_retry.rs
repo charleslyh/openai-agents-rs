@@ -467,7 +467,9 @@ fn retry_settings_merge_field_by_field_and_serialize_without_the_policy() {
         }),
         ..Default::default()
     };
-    let merged = base.resolve(Some(&over)).retry.expect("retry");
+    let merged = opai_agents::model_settings::merge(&base, Some(&over))
+        .retry
+        .expect("retry");
     assert_eq!(merged.max_retries, Some(3));
     assert!(merged.policy.is_some(), "the inherited policy survives");
     let b = merged.backoff.expect("backoff");

@@ -47,7 +47,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .tools(vec![tenant_id()]);
 
     // Per run, so one agent serves every tenant.
-    let options = RunOptions::new().context(Tenant { id: "acme".into() });
+    let options = RunOptions::new().insert_context(Tenant { id: "acme".into() });
 
     let input = "Which tenant am I?";
     print::user(input);

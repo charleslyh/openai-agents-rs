@@ -55,9 +55,13 @@ async fn a_declared_extension_is_found_and_the_tool_runs() {
         .model(model.clone())
         .tools(vec![tool_needing_db()]);
 
-    let result = Runner::run(&agent, "go", RunOptions::default().with(Db("main")))
-        .await
-        .expect("run");
+    let result = Runner::run(
+        &agent,
+        "go",
+        RunOptions::default().insert_context(Db("main")),
+    )
+    .await
+    .expect("run");
     assert_eq!(result.final_output_as_str(), Some("done"));
 }
 

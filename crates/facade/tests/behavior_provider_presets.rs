@@ -84,7 +84,7 @@ async fn every_chat_preset_sends_reasoning_as_its_effort_field() {
         settings.reasoning = Some(Reasoning::effort(ReasoningEffort::Medium));
         let agent = Agent::new("a").instructions("i");
         let options = RunOptions::new()
-            .provider(Some(provider))
+            .model_provider(Some(provider))
             .model("some-model")
             .model_settings(settings);
         Runner::run(&agent, "go", options).await.expect("run");
@@ -115,7 +115,7 @@ async fn openai_sends_the_responses_reasoning_object() {
     settings.reasoning = Some(Reasoning::effort(ReasoningEffort::High));
     let agent = Agent::new("a").instructions("i");
     let options = RunOptions::new()
-        .provider(Some(provider))
+        .model_provider(Some(provider))
         .model("gpt-4o-mini")
         .model_settings(settings);
     Runner::run(&agent, "go", options).await.expect("run");
@@ -143,7 +143,7 @@ async fn a_preset_without_reasoning_refuses_the_request() {
     settings.reasoning = Some(Reasoning::effort(ReasoningEffort::Low));
     let agent = Agent::new("a").instructions("i");
     let options = RunOptions::new()
-        .provider(Some(provider))
+        .model_provider(Some(provider))
         .model("llama3.1")
         .model_settings(settings);
     let error = Runner::run(&agent, "go", options)
@@ -181,7 +181,7 @@ async fn requests_go_to_the_presets_own_path() {
             .build()
             .expect("built");
         let agent = Agent::new("a").instructions("i");
-        let options = RunOptions::new().provider(Some(provider)).model("m");
+        let options = RunOptions::new().model_provider(Some(provider)).model("m");
         Runner::run(&agent, "go", options).await.expect("run");
         let requests = server.received_requests().await.expect("requests");
         assert!(

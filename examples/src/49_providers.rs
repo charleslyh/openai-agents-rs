@@ -124,7 +124,7 @@ async fn route(router: &Arc<dyn ModelProvider>, name: &str) {
         .instructions("Answer briefly.")
         .model_settings(common::model_settings());
     let options = RunOptions::new()
-        .provider(Some(Arc::clone(router)))
+        .model_provider(Some(Arc::clone(router)))
         .model(name);
     print::tag("route", name);
     match Runner::run(&agent, "Say hello in one word.", options).await {

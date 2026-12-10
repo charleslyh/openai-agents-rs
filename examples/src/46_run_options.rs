@@ -9,8 +9,8 @@
 //! `ModelSettings` each run actually sent -- so the override is visible, not something you have to
 //! take on faith or verify by editing the code.
 //!
-//! * `.temperature(..)` / `.max_tokens(..)` / `.tune(|s| ..)` edit that run's `ModelSettings`; the
-//!   shortcuts cover the common fields and `tune` reaches the rest.
+//! * `options.model_settings = Some(ModelSettings { temperature: Some(0.2), ..Default::default() })` overrides the agent's
+//!   model settings for this run; use `..Default::default()` for fields you are not setting.
 //! * `.max_turns(..)` is a safety net against a run that never finishes (an agent that keeps
 //!   calling tools instead of answering). It is not a model setting and has no `tune` shortcut.
 //!
@@ -94,14 +94,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     report("run 1: agent defaults", &agent, RunOptions::new()).await?;
 
     // The same agent, decided differently for this run only.
-    let tuned = RunOptions::new()
-        // Overrides the agent's temperature for this run, and caps the answer.
-        .temperature(0.2)
-        .max_tokens(64)
-        // Only network failures are retried, at most twice. `model_retry` covers the other options.
-        .tune(|s| s.retry = Some(ModelRetrySettings::new(2, retry_policies::network_error())))
-        // Fails the run after this many turns instead of looping forever on tool calls.
-        .max_turns(2);
+    let tuned = {
+        // Overrides the agent's temperature for this run, caps the answer,
+        // and limits retries to network errors only.
+        let mut o = RunOptions::new().max_turns(2);
+        o.model_settings = Some(ModelSettings {
+            temperature: Some(0.2),
+            max_tokens: Some(64),
+            retry: Some(ModelRetrySettings::new(2, retry_policies::network_error())),
+            ..Default::default()
+        });
+        o
+    };
     report("run 2: this run's options", &agent, tuned).await?;
 
     Ok(())

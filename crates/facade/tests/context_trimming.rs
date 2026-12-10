@@ -259,7 +259,7 @@ async fn filters_apply_to_the_model_call_only_and_chain() {
         ContextWindowTrimmer::new().max_exchanges(1).into_filter(),
     ]);
     let mut options = RunOptions::default();
-    options.run_config.model.input_filter = Some(filter);
+    options.model_input_filter = Some(filter);
 
     let input = vec![user("old question"), assistant("old answer"), user("new")];
     let result = Runner::run(&agent, input, options).await.expect("run");
@@ -289,7 +289,7 @@ async fn reducer_filter_applies_a_chain_of_reducers_to_the_model_call() {
         Arc::new(HeadTail::new(1, 1)),
     ]));
     let mut options = RunOptions::default();
-    options.run_config.model.input_filter = Some(reducer_filter(reducer));
+    options.model_input_filter = Some(reducer_filter(reducer));
 
     let input = vec![
         user("task"),

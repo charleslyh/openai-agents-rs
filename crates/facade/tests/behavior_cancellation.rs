@@ -6,10 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
-use opai_agents::{
-    Agent, CancellationToken, FunctionTool, RunConfig, RunItem, RunOptions, RunStatus, Runner,
-    ToolExecutionConfig,
-};
+use opai_agents::{Agent, CancellationToken, FunctionTool, RunItem, RunOptions, RunStatus, Runner};
 use serde_json::{json, Value};
 
 fn empty_schema() -> Value {
@@ -136,12 +133,8 @@ async fn calls_that_never_started_get_a_cancelled_output() {
     let agent = Agent::new("x")
         .model(model)
         .tools(vec![tool("a"), tool("b")]);
-    let mut config = RunConfig::default();
-    config.tools.execution = Some(ToolExecutionConfig {
-        max_function_tool_concurrency: Some(1),
-    });
     let mut options = RunOptions::new().cancellation_token(token);
-    options.run_config = config;
+    options.tools.max_concurrency = Some(1);
 
     let result = Runner::run(&agent, "go", options)
         .await

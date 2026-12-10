@@ -9,8 +9,7 @@ use std::sync::Arc;
 use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::tracing::{InMemoryProcessor, SpanData};
 use opai_agents::{
-    handoff, input_guardrail, Agent, GuardrailFunctionOutput, RunConfig, RunOptions, Runner,
-    Runtime,
+    handoff, input_guardrail, Agent, GuardrailFunctionOutput, RunOptions, Runner, Runtime,
 };
 use serde_json::json;
 
@@ -134,15 +133,9 @@ async fn handoff_history_markers_are_per_runtime() {
         if let Some((start, end)) = markers {
             runtime.set_conversation_history_wrappers(Some(start), Some(end));
         }
-        let mut config = RunConfig::default();
-        config.handoff.nest_history = true;
-        Runner::run(
-            &a,
-            "hello",
-            RunOptions::new().config(config).runtime(runtime),
-        )
-        .await
-        .expect("run");
+        let mut options = RunOptions::new().runtime(runtime);
+        options.handoff.nest_history = true;
+        Runner::run(&a, "hello", options).await.expect("run");
         b_model.calls()[0].input.to_string()
     }
 

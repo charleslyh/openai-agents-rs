@@ -124,9 +124,8 @@ async fn a_real_run_arrives_as_one_run_with_its_spans_and_conversation() {
         .instructions("Use lookup.")
         .model(model)
         .tools(vec![lookup_tool()]);
-    let options = RunOptions::new()
-        .workflow_name("run-e2e")
-        .hooks(hub.recorder("run-e2e"));
+    let mut options = RunOptions::new().hooks(hub.recorder("run-e2e"));
+    options.tracing.workflow_name = Some("run-e2e".into());
     Runner::run(&agent, "metrics for Berlin?", options)
         .await
         .expect("run");

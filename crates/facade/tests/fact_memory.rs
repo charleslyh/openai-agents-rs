@@ -7,14 +7,14 @@ use std::sync::Arc;
 use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{
     Agent, FactMemory, FactMemorySession, FactRecall, InMemoryFactStore, InMemorySession,
-    ModelFactExtractor, ModelOptions, RunOptions, Runner, Session,
+    ModelFactExtractor, RunOptions, Runner, Session,
 };
 use serde_json::json;
 
 fn options_with(session: Arc<dyn Session>, memory: Arc<FactMemory>) -> RunOptions {
-    let mut options = RunOptions::new().session(session);
-    options.run_config.model.input_filter = Some(FactRecall::new(memory).into_filter());
-    options
+    RunOptions::new()
+        .session(session)
+        .model_input_filter(FactRecall::new(memory).into_filter())
 }
 
 #[tokio::test]

@@ -12,7 +12,7 @@ use opai_agents::serde_json::{json, Value};
 use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{
     async_trait, Agent, AgentsError, FunctionTool, NextTool, RunOptions, Runner, ToolContext,
-    ToolMeta, ToolMiddleware, ToolOutput, TypedTool,
+    ToolInterceptor, ToolMeta, ToolOutput, TypedTool,
 };
 
 #[derive(Default)]
@@ -92,7 +92,7 @@ impl TypedTool for Ping {
 struct CountCalls(Arc<AtomicUsize>);
 
 #[async_trait]
-impl ToolMiddleware for CountCalls {
+impl ToolInterceptor for CountCalls {
     async fn handle(&self, ctx: ToolContext, next: NextTool) -> Result<ToolOutput, AgentsError> {
         self.0.fetch_add(1, Ordering::SeqCst);
         next(ctx).await
@@ -112,7 +112,7 @@ fn text(s: &str) -> ModelStep {
 }
 
 fn agent(model: Arc<ScriptedModel>, calls: Arc<AtomicUsize>) -> Agent {
-    let tool = FunctionTool::from_typed(refund_tool()).with_middleware(CountCalls(calls));
+    let tool = FunctionTool::from_typed(refund_tool()).with_interceptor(CountCalls(calls));
     Agent::new("support").model(model).tools(vec![tool])
 }
 
@@ -160,7 +160,7 @@ async fn a_small_refund_runs_and_returns_the_typed_result() {
     let result = Runner::run(
         &agent(model.clone(), calls.clone()),
         "refund A-1",
-        RunOptions::new().with(Ledger::default()),
+        RunOptions::new().insert_context(Ledger::default()),
     )
     .await
     .expect("run");
@@ -184,7 +184,7 @@ async fn needs_approval_if_judges_each_call_from_its_parsed_arguments() {
     let result = Runner::run(
         &agent(model, calls.clone()),
         "refund A-2",
-        RunOptions::new().with(Ledger::default()),
+        RunOptions::new().insert_context(Ledger::default()),
     )
     .await
     .expect("run");
@@ -203,7 +203,7 @@ async fn a_null_optional_is_the_same_as_an_omitted_one() {
     let result = Runner::run(
         &agent(model.clone(), calls.clone()),
         "refund A-5",
-        RunOptions::new().with(Ledger::default()),
+        RunOptions::new().insert_context(Ledger::default()),
     )
     .await
     .expect("run");
@@ -240,7 +240,7 @@ async fn unparsable_arguments_read_as_the_on_failure_text() {
     let result = Runner::run(
         &agent(model.clone(), Arc::new(AtomicUsize::new(0))),
         "refund A-4",
-        RunOptions::new().with(Ledger::default()),
+        RunOptions::new().insert_context(Ledger::default()),
     )
     .await
     .expect("a tool failure is a result the model reads");
@@ -355,7 +355,7 @@ async fn the_tool_keeps_its_own_state_across_calls() {
     Runner::run(
         &agent,
         "refund both",
-        RunOptions::new().with(Ledger::default()),
+        RunOptions::new().insert_context(Ledger::default()),
     )
     .await
     .expect("run");

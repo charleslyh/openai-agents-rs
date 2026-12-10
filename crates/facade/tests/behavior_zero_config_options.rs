@@ -29,6 +29,6 @@ fn without_a_key_it_says_what_to_set_and_offline_builds_a_provider() {
     std::env::remove_var("AGENTS_OFFLINE");
 
     let options = options.expect("the offline provider needs no key");
-    assert!(options.run_config.model.provider.is_some());
-    assert!(options.run_config.model.model_ref.is_some());
+    assert!(options.model_provider.is_some());
+    assert!(options.model_ref.is_some());
 }

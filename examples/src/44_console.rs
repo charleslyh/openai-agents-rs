@@ -73,9 +73,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     for (n, city) in ["Berlin", "Paris"].iter().enumerate() {
         // One id for both, so the console can join a run's spans with its conversation.
         let run_id = format!("example-{}-{n}", std::process::id());
-        let options = RunOptions::new()
-            .workflow_name(run_id.clone())
-            .hooks(hub.recorder(run_id.clone()));
+        let mut options = RunOptions::new().hooks(hub.recorder(run_id.clone()));
+        options.tracing.workflow_name = Some(run_id.clone());
         let input = format!("Give me the city metrics for {city}.");
         print::user(&input);
         let result = Runner::run(&agent, input, options).await?;

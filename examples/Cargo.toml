@@ -197,8 +197,8 @@ name = "hooks"
 path = "src/39_hooks.rs"
 
 [[example]]
-name = "model_middleware"
-path = "src/40_model_middleware.rs"
+name = "model_input_filter"
+path = "src/40_model_input_filter.rs"
 
 [[example]]
 name = "usage"
@@ -246,8 +246,8 @@ name = "long_term_memory"
 path = "src/51_long_term_memory.rs"
 
 [[example]]
-name = "tool_middleware"
-path = "src/52_tool_middleware.rs"
+name = "tool_interceptor"
+path = "src/52_tool_interceptor.rs"
 
 [[example]]
 name = "tool_policy"

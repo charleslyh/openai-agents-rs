@@ -11,9 +11,8 @@ use std::time::Duration;
 
 use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{
-    Agent, CancellationToken, FunctionTool, RunConfig, RunItem, RunOptions, Runner, StreamEvent,
-    ToolExecutionConfig, ToolGuardrailFunctionOutput, ToolInputGuardrail, ToolOutputGuardrail,
-    ToolUseBehavior,
+    Agent, CancellationToken, FunctionTool, RunItem, RunOptions, Runner, StreamEvent,
+    ToolGuardrailFunctionOutput, ToolInputGuardrail, ToolOutputGuardrail, ToolUseBehavior,
 };
 use serde_json::{json, Value};
 
@@ -249,12 +248,8 @@ async fn a_call_that_never_started_gets_a_cancelled_output_in_order() {
     let agent = Agent::new("x")
         .model(model)
         .tools(vec![tool("a"), tool("b")]);
-    let mut config = RunConfig::default();
-    config.tools.execution = Some(ToolExecutionConfig {
-        max_function_tool_concurrency: Some(1),
-    });
     let mut options = RunOptions::new().cancellation_token(token);
-    options.run_config = config;
+    options.tools.max_concurrency = Some(1);
 
     let (events, cancelled) = collect(&agent, options).await;
 

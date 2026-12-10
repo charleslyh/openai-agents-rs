@@ -28,7 +28,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .model_settings(common::model_settings());
 
     // Some APIs omit token counts unless asked, and the numbers below would stay at zero.
-    let options = RunOptions::new().tune(|s| s.include_usage = Some(true));
+    let options = RunOptions::new().model_settings(opai_agents::ModelSettings {
+        include_usage: Some(true),
+        ..Default::default()
+    });
 
     let input = "Summarise what an agent SDK does.";
     print::user(input);

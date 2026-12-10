@@ -82,7 +82,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ]);
 
     // The outer run's own context; `trusted` inherits it, the other two do not.
-    let options = RunOptions::new().context(Hub { id: "outer-hub" });
+    let options = RunOptions::new().insert_context(Hub { id: "outer-hub" });
 
     let input = "Check all three and report what each one sees.";
     print::user(input);

@@ -35,8 +35,8 @@ use std::sync::Arc;
 
 use opai_agents::{
     offload_capability, Agent, CompactingSession, FactMemory, FactMemorySession, FactRecall,
-    InMemoryBlobStore, InMemoryFactStore, InMemorySession, ModelFactExtractor, ModelOptions,
-    OffloadToolOutputs, RunHooks, RunOptions, Runner, Session,
+    InMemoryBlobStore, InMemoryFactStore, InMemorySession, ModelFactExtractor, OffloadToolOutputs,
+    RunHooks, RunOptions, Runner, Session,
 };
 use serde_json::json;
 
@@ -110,9 +110,9 @@ async fn long_term_facts() -> Result<(), Box<dyn std::error::Error>> {
     .shared();
 
     let with_recall = |session: Arc<dyn Session>| {
-        let mut options = RunOptions::new().session(session);
-        options.run_config.model = ModelOptions::new().middleware(FactRecall::new(memory.clone()));
-        options
+        RunOptions::new()
+            .session(session)
+            .model_input_filter(FactRecall::new(memory.clone()).into_filter())
     };
 
     // Conversation one: the user says something worth keeping. The save triggers extraction.

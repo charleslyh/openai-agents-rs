@@ -79,11 +79,11 @@ const INPUT: &str = "Where is my order?";
 async fn with_tool_context_supplied() -> ExampleResult {
     print::note("with `Orders` and `CallerId`");
     let options = RunOptions::new()
-        .with(Orders(HashMap::from([
+        .insert_context(Orders(HashMap::from([
             ("u-7", "shipped"),
             ("u-8", "processing"),
         ])))
-        .with(CallerId("u-7"));
+        .insert_context(CallerId("u-7"));
     print::user(INPUT);
     let result = Runner::run(&agent()?, INPUT, options).await?;
     print::run_items(&result);

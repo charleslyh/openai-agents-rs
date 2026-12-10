@@ -11,7 +11,7 @@ use opai_agents::serde_json::{self, json, Value};
 use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{
     async_trait, Agent, AgentsError, FunctionTool, NeedsResolution, NextTool, RunOptions, Runner,
-    Tool, ToolContext, ToolFailureHandling, ToolMiddleware, ToolOutput, ToolPolicy, ToolSpec,
+    Tool, ToolContext, ToolFailureHandling, ToolInterceptor, ToolOutput, ToolPolicy, ToolSpec,
     TypeRequirement,
 };
 
@@ -87,7 +87,7 @@ impl Tool for RefundTool {
 struct CountCalls(Arc<AtomicUsize>);
 
 #[async_trait]
-impl ToolMiddleware for CountCalls {
+impl ToolInterceptor for CountCalls {
     async fn handle(&self, ctx: ToolContext, next: NextTool) -> Result<ToolOutput, AgentsError> {
         self.0.fetch_add(1, Ordering::SeqCst);
         next(ctx).await
@@ -107,7 +107,7 @@ fn text(s: &str) -> ModelStep {
 }
 
 fn agent(model: Arc<ScriptedModel>, calls: Arc<AtomicUsize>) -> Agent {
-    let tool = FunctionTool::from_tool(RefundTool::new(10_000)).with_middleware(CountCalls(calls));
+    let tool = FunctionTool::from_tool(RefundTool::new(10_000)).with_interceptor(CountCalls(calls));
     Agent::new("support").model(model).tools(vec![tool])
 }
 
@@ -135,7 +135,7 @@ async fn a_small_refund_runs_and_the_middleware_sees_it() {
     let result = Runner::run(
         &agent(model.clone(), calls.clone()),
         "refund A-1",
-        RunOptions::new().with(Ledger::default()),
+        RunOptions::new().insert_context(Ledger::default()),
     )
     .await
     .expect("run");
@@ -162,7 +162,7 @@ async fn a_large_refund_pauses_before_the_tool_runs() {
     let result = Runner::run(
         &agent(model, calls.clone()),
         "refund A-2",
-        RunOptions::new().with(Ledger::default()),
+        RunOptions::new().insert_context(Ledger::default()),
     )
     .await
     .expect("run");
@@ -183,7 +183,7 @@ async fn omitting_the_amount_means_the_whole_order_and_is_judged_as_such() {
     let result = Runner::run(
         &agent(model, calls.clone()),
         "refund A-3",
-        RunOptions::new().with(Ledger::default()),
+        RunOptions::new().insert_context(Ledger::default()),
     )
     .await
     .expect("run");
@@ -203,7 +203,7 @@ async fn a_null_optional_is_the_same_as_an_omitted_one() {
     let result = Runner::run(
         &agent(model.clone(), calls.clone()),
         "refund A-5",
-        RunOptions::new().with(Ledger::default()),
+        RunOptions::new().insert_context(Ledger::default()),
     )
     .await
     .expect("run");
@@ -241,7 +241,7 @@ async fn a_failing_call_reads_as_the_tools_own_text() {
     let result = Runner::run(
         &agent(model.clone(), Arc::new(AtomicUsize::new(0))),
         "refund A-4",
-        RunOptions::new().with(Ledger::default()),
+        RunOptions::new().insert_context(Ledger::default()),
     )
     .await
     .expect("a tool failure is a result the model reads, not a failed run");

@@ -67,7 +67,7 @@ fn tenant_options() -> (RunOptions, usize) {
     let tenant = Arc::new(Tenant("acme"));
     let addr = Arc::as_ptr(&tenant) as usize;
     let mut options = RunOptions::default();
-    options.context = Some(tenant);
+    options.extensions.insert_shared(tenant);
     (options, addr)
 }
 
@@ -138,7 +138,7 @@ async fn explicit_context_wins_over_inherit_false_and_hides_outer_values() {
         ])))
         .tools(vec![tool]);
     let boss = outer(&helper, AsToolConfig::default().context(Tenant("other")));
-    Runner::run(&boss, "go", RunOptions::new().with(Region("eu")))
+    Runner::run(&boss, "go", RunOptions::new().insert_context(Region("eu")))
         .await
         .expect("run");
     assert_eq!(*seen.lock().unwrap(), Some(false));
@@ -174,7 +174,9 @@ async fn every_typed_extension_is_inherited() {
     Runner::run(
         &boss,
         "go",
-        RunOptions::new().with(Tenant("acme")).with(Region("eu")),
+        RunOptions::new()
+            .insert_context(Tenant("acme"))
+            .insert_context(Region("eu")),
     )
     .await
     .expect("run");

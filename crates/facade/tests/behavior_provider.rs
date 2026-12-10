@@ -23,30 +23,30 @@ impl ModelProvider for ScriptedProvider {
     }
 }
 
-/// A name in `Agent.model` resolves through `RunConfig.model_provider`.
+/// A name in `Agent.model` resolves through `RunOptions.model_provider`.
 #[tokio::test]
 async fn agent_model_name_resolves_via_provider() {
     let agent = Agent::new("named").model("scripted-model");
     let mut opts = RunOptions::default();
-    opts.run_config.model.provider = Some(Arc::new(ScriptedProvider));
+    opts.model_provider = Some(Arc::new(ScriptedProvider));
 
     let result = Runner::run(&agent, "go", opts).await.expect("run");
     assert_eq!(result.final_output_as_str(), Some("from provider"));
 }
 
-/// `RunConfig.model` may be a name as well as an instance.
+/// `RunOptions.model` may be a name as well as an instance.
 #[tokio::test]
 async fn run_config_model_name_resolves_via_provider() {
     let agent = Agent::new("plain");
     let mut opts = RunOptions::default();
-    opts.run_config.model.provider = Some(Arc::new(ScriptedProvider));
-    opts.run_config.model.model_ref = Some(ModelRef::Name("scripted-model".into()));
+    opts.model_provider = Some(Arc::new(ScriptedProvider));
+    opts.model_ref = Some(ModelRef::Name("scripted-model".into()));
 
     let result = Runner::run(&agent, "go", opts).await.expect("run");
     assert_eq!(result.final_output_as_str(), Some("from provider"));
 }
 
-/// `RunConfig.model` may also be a ready instance.
+/// `RunOptions.model` may also be a ready instance.
 #[tokio::test]
 async fn run_config_model_instance_wins() {
     let model = Arc::new(ScriptedModel::new([ModelStep::from(
@@ -54,9 +54,8 @@ async fn run_config_model_instance_wins() {
     )]));
     let agent = Agent::new("plain");
     let mut opts = RunOptions::default();
-    opts.run_config.model.provider = Some(Arc::new(ScriptedProvider));
-    opts.run_config.model.model_ref =
-        Some(ModelRef::Instance(model as Arc<dyn opai_agents::Model>));
+    opts.model_provider = Some(Arc::new(ScriptedProvider));
+    opts.model_ref = Some(ModelRef::Instance(model as Arc<dyn opai_agents::Model>));
 
     let result = Runner::run(&agent, "go", opts).await.expect("run");
     assert_eq!(result.final_output_as_str(), Some("instance"));
@@ -171,7 +170,7 @@ async fn model_name_effort_suffix_is_stripped_and_applied() {
     let provider = recording_provider();
     let agent = Agent::new("thinker").model("o4-mini:high");
     let mut opts = RunOptions::default();
-    opts.run_config.model.provider = Some(provider.clone());
+    opts.model_provider = Some(provider.clone());
 
     Runner::run(&agent, "go", opts).await.expect("run");
     assert_eq!(*provider.names.lock().unwrap(), vec!["o4-mini".to_string()]);
@@ -189,8 +188,14 @@ async fn explicit_effort_wins_and_other_tags_are_untouched() {
 
     let provider = recording_provider();
     let agent = Agent::new("thinker").model("o4-mini:high");
-    let mut opts = RunOptions::default().reasoning(ReasoningEffort::Low);
-    opts.run_config.model.provider = Some(provider.clone());
+    let mut opts = RunOptions::default();
+    opts.model_settings = Some(opai_agents::ModelSettings {
+        reasoning: Some(opai_agents::model_settings::Reasoning::effort(
+            ReasoningEffort::Low,
+        )),
+        ..Default::default()
+    });
+    opts.model_provider = Some(provider.clone());
     Runner::run(&agent, "go", opts).await.expect("run");
     let settings = provider.model.last_call().expect("called").model_settings;
     assert_eq!(
@@ -201,7 +206,7 @@ async fn explicit_effort_wins_and_other_tags_are_untouched() {
     let provider = recording_provider();
     let agent = Agent::new("local").model("llama3:8b");
     let mut opts = RunOptions::default();
-    opts.run_config.model.provider = Some(provider.clone());
+    opts.model_provider = Some(provider.clone());
     Runner::run(&agent, "go", opts).await.expect("run");
     assert_eq!(
         *provider.names.lock().unwrap(),
@@ -238,7 +243,7 @@ async fn an_async_provider_is_awaited_by_the_runner() {
     });
     let agent = Agent::new("a").model("deployment-x");
     let mut opts = RunOptions::default();
-    opts.run_config.model.provider = Some(provider.clone());
+    opts.model_provider = Some(provider.clone());
     let result = Runner::run(&agent, "go", opts).await.expect("run");
     assert_eq!(result.final_output_as_str(), Some("after await"));
     assert_eq!(provider.calls.load(std::sync::atomic::Ordering::SeqCst), 1);

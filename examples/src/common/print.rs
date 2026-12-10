@@ -1163,7 +1163,7 @@ mod tests {
     fn transcript_blocks_use_the_shared_layout() {
         let output = printed("Assistant", |p| {
             p.user("Hello").unwrap();
-            p.reasoning("thinking").unwrap();
+            p.model_reasoning("thinking").unwrap();
             p.tool_request("weather", Some("call_1"), r#"{"city":"Tokyo"}"#)
                 .unwrap();
             p.tool_respond("weather", Some("call_1"), r#"{"temp":18}"#)

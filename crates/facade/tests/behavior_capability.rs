@@ -76,9 +76,16 @@ async fn run_settings_win_over_capability_defaults() {
     let agent = Agent::new("a")
         .model(model.clone())
         .capability(clock_parts().named("clock"));
-    Runner::run(&agent, "go", RunOptions::new().temperature(0.9))
-        .await
-        .expect("run");
+    Runner::run(
+        &agent,
+        "go",
+        RunOptions::new().model_settings(opai_agents::ModelSettings {
+            temperature: Some(0.9),
+            ..Default::default()
+        }),
+    )
+    .await
+    .expect("run");
     let call = model.last_call().expect("called");
     assert_eq!(call.model_settings.temperature, Some(0.9));
     assert_eq!(call.model_settings.max_tokens, Some(64));
@@ -127,7 +134,7 @@ async fn a_capability_requirement_is_checked_before_the_first_turn() {
     let agent = Agent::new("a")
         .model(model)
         .capability(CapabilityParts::new().require::<Store>().named("memory"));
-    Runner::run(&agent, "go", RunOptions::new().with(Store))
+    Runner::run(&agent, "go", RunOptions::new().insert_context(Store))
         .await
         .expect("run");
 }

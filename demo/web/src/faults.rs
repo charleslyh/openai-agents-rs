@@ -699,7 +699,7 @@ mod tests {
     use super::*;
     use opai_agents::testing::{assistant_message, ModelStep, ScriptedModel};
     use opai_agents::{
-        retry_policies, Agent, ModelRetrySettings, ModelSettings, RunConfig, RunOptions, Runner,
+        retry_policies, Agent, ModelRetrySettings, ModelSettings, RunOptions, Runner,
     };
 
     fn plan(json: Value) -> FaultPlan {
@@ -778,8 +778,7 @@ mod tests {
     async fn rate_limit_recovers_with_a_policy() {
         let retry = ModelRetrySettings::new(2, retry_policies::http_status([429]));
         let (agent, mut rx) = agent_with(json!({"llm": "rate_limit_429"}), Some(retry));
-        let mut options = RunOptions::default();
-        options.run_config = RunConfig::default();
+        let options = RunOptions::default();
         let streamed = Runner::run_streamed(agent, "hi", options);
         drain(streamed).await.expect("second attempt succeeds");
         let mut outcomes = Vec::new();

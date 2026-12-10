@@ -218,7 +218,7 @@ async fn unknown_tool_can_return_error_to_model() {
     ]));
     let agent = Agent::new("a").model(model);
     let mut options = RunOptions::default();
-    options.run_config.tools.not_found_behavior = ToolNotFoundBehavior::ReturnErrorToModel;
+    options.tools.not_found_behavior = ToolNotFoundBehavior::ReturnErrorToModel;
     let result = Runner::run(&agent, "go", options).await.expect("run");
     assert_eq!(result.final_output_as_str(), Some("fine"));
     let outputs = tool_output_texts(&result.new_items);
@@ -248,22 +248,25 @@ async fn custom_tool_use_behavior_can_finalize() {
 /// D-026: `call_model_input_filter` rewrites one call without touching the run history.
 #[tokio::test]
 async fn call_model_input_filter_edits_input_and_instructions() {
-    use opai_agents::ModelInputData;
     let model = Arc::new(ScriptedModel::new([ModelStep::from(
         ItemHelpers::text_message("ok"),
     )]));
     let agent = Agent::new("a")
         .model(model.clone())
         .instructions("original");
-    let mut options = RunOptions::default();
-    options.run_config.model = opai_agents::ModelOptions::new().input_filter(|data| async move {
-        let mut input = data.model_data.input;
-        input.push(json!({"role": "user", "content": "extra"}));
-        Ok(ModelInputData {
-            input,
-            instructions: Some("filtered".into()),
+    // `model_input_filter` takes a built filter, like `HandoffOptions::input_filter`; an async
+    // closure is wrapped here the same way the crate's own constructors do it.
+    let filter: opai_agents::CallModelInputFilter = Arc::new(|data: opai_agents::CallModelData| {
+        Box::pin(async move {
+            let mut input = data.model_data.input;
+            input.push(json!({"role": "user", "content": "extra"}));
+            Ok(opai_agents::ModelInputData {
+                input,
+                instructions: Some("filtered".into()),
+            })
         })
     });
+    let options = RunOptions::default().model_input_filter(filter);
     let result = Runner::run(&agent, "hi", options).await.expect("run");
     let call = &model.calls()[0];
     assert_eq!(call.system_instructions.as_deref(), Some("filtered"));
@@ -306,7 +309,7 @@ async fn handoff_input_filter_rewrites_next_agent_input() {
 /// conversations reject filters like Python.
 #[tokio::test]
 async fn run_level_handoff_filter_and_server_managed_conversation() {
-    use opai_agents::{handoff_input_filter, RunConfig};
+    use opai_agents::handoff_input_filter;
     let build = || {
         let b = Agent::new("B").model(Arc::new(ScriptedModel::new([ModelStep::from(
             ItemHelpers::text_message("b"),
@@ -318,11 +321,7 @@ async fn run_level_handoff_filter_and_server_managed_conversation() {
             .handoffs(vec![handoff(b)])
     };
     let mut options = RunOptions::default();
-    options.run_config = {
-        let mut c = RunConfig::default();
-        c.handoff.input_filter = Some(handoff_input_filter(|data| async move { Ok(data) }));
-        c
-    };
+    options.handoff.input_filter = Some(handoff_input_filter(|data| async move { Ok(data) }));
     Runner::run(&build(), "hi", options.clone())
         .await
         .expect("run");
@@ -438,7 +437,7 @@ async fn dynamic_is_enabled_hides_tools_and_handoffs() {
         .await
         .expect("run");
     let mut options = RunOptions::default();
-    options.context = Some(Arc::new(true));
+    options.extensions.insert(true);
     Runner::run(&agent, "hi", options).await.expect("run");
 
     let calls = model.calls();
@@ -612,18 +611,16 @@ fn usage_add_tracks_details_and_entries() {
 /// but never an explicit rejection message.
 #[tokio::test]
 async fn tool_error_formatter_rewrites_default_messages() {
-    use opai_agents::{RunConfig, ToolErrorKind, ToolNotFoundBehavior};
+    use opai_agents::{ToolErrorKind, ToolNotFoundBehavior};
     let formatter_config = || {
-        let mut config = RunConfig::default();
-        config.tools = opai_agents::ToolOptions::new()
+        opai_agents::ToolOptions::new()
             .error_formatter(|args| async move {
                 match args.kind {
                     ToolErrorKind::ApprovalRejected => Some(format!("denied {}", args.tool_name)),
                     ToolErrorKind::ToolNotFound => None,
                 }
             })
-            .not_found_behavior(ToolNotFoundBehavior::ReturnErrorToModel);
-        config
+            .not_found_behavior(ToolNotFoundBehavior::ReturnErrorToModel)
     };
     let dangerous = || FunctionTool::constant("danger", "d", "ran").needs_resolution(true);
     let run_rejected = |message: Option<&'static str>| async move {
@@ -633,7 +630,7 @@ async fn tool_error_formatter_rewrites_default_messages() {
         ]));
         let agent = Agent::new("a").model(model).tools(vec![dangerous()]);
         let mut options = RunOptions::default();
-        options.run_config = formatter_config();
+        options.tools = formatter_config();
         let first = Runner::run(&agent, "go", options.clone())
             .await
             .expect("run");
@@ -653,7 +650,7 @@ async fn tool_error_formatter_rewrites_default_messages() {
     ]));
     let agent = Agent::new("a").model(model);
     let mut options = RunOptions::default();
-    options.run_config = formatter_config();
+    options.tools = formatter_config();
     let result = Runner::run(&agent, "go", options).await.expect("run");
     assert_eq!(
         tool_output_texts(&result.new_items),
@@ -664,7 +661,7 @@ async fn tool_error_formatter_rewrites_default_messages() {
 /// D-032: a handoff beats a same-named tool; `Error` rejects the configuration up front.
 #[tokio::test]
 async fn tool_name_collision_policy() {
-    use opai_agents::{RunConfig, ToolNameCollisionPolicy};
+    use opai_agents::ToolNameCollisionPolicy;
     let build = |model: Arc<ScriptedModel>| {
         let b = Agent::new("B").model(Arc::new(ScriptedModel::new([])));
         let h = handoff(b);
@@ -695,11 +692,7 @@ async fn tool_name_collision_policy() {
         ItemHelpers::text_message("ok"),
     )]));
     let mut options = RunOptions::default();
-    options.run_config = {
-        let mut c = RunConfig::default();
-        c.tools.name_collision_policy = ToolNameCollisionPolicy::Error;
-        c
-    };
+    options.tools.name_collision_policy = ToolNameCollisionPolicy::Error;
     let err = Runner::run(&build(model.clone()), "hi", options)
         .await
         .unwrap_err();
@@ -794,17 +787,12 @@ fn nesting_agents(a_steps: Vec<ModelStep>) -> (Agent, Arc<ScriptedModel>) {
 /// text matches what the Python SDK produces (see the `handoff_nested_history` parity scenario).
 #[tokio::test]
 async fn nest_handoff_history_summarizes_the_transcript() {
-    use opai_agents::RunConfig;
     let (a, b_model) = nesting_agents(vec![
         ModelStep::from(ItemHelpers::function_tool_call("echo", "{}", "c1")),
         ModelStep::from(ItemHelpers::function_tool_call("transfer_to_b", "{}", "h1")),
     ]);
     let mut options = RunOptions::default();
-    options.run_config = {
-        let mut c = RunConfig::default();
-        c.handoff.nest_history = true;
-        c
-    };
+    options.handoff.nest_history = true;
     Runner::run(&a, "hello", options).await.expect("run");
     let input = b_model.calls()[0].input.clone();
     let items = input.as_array().expect("items");
@@ -826,7 +814,6 @@ async fn nest_handoff_history_summarizes_the_transcript() {
 /// Nesting is off by default, a per-handoff flag overrides it, and an explicit filter replaces it.
 #[tokio::test]
 async fn nest_handoff_history_defaults_and_overrides() {
-    use opai_agents::RunConfig;
     let steps = || {
         vec![ModelStep::from(ItemHelpers::function_tool_call(
             "transfer_to_b",
@@ -867,11 +854,7 @@ async fn nest_handoff_history_defaults_and_overrides() {
         .map(|h| h.input_filter(opai_agents::handoff_input_filter(|d| async move { Ok(d) })))
         .collect();
     let mut options = RunOptions::default();
-    options.run_config = {
-        let mut c = RunConfig::default();
-        c.handoff.nest_history = true;
-        c
-    };
+    options.handoff.nest_history = true;
     Runner::run(&a, "hi", options).await.expect("run");
     assert_eq!(
         b_model.calls()[0].input.as_array().map(Vec::len),
@@ -884,21 +867,17 @@ async fn nest_handoff_history_defaults_and_overrides() {
 /// flattens the first summary instead of nesting summaries inside summaries.
 #[tokio::test]
 async fn nest_handoff_history_mapper_and_flattening() {
-    use opai_agents::{nest_handoff_history, HandoffInputData, RunConfig, RunContextWrapper};
+    use opai_agents::{nest_handoff_history, HandoffInputData, RunContextWrapper};
     let (a, b_model) = nesting_agents(vec![ModelStep::from(ItemHelpers::function_tool_call(
         "transfer_to_b",
         "{}",
         "h1",
     ))]);
     let mut options = RunOptions::default();
-    options.run_config = {
-        let mut c = RunConfig::default();
-        c.handoff.nest_history = true;
-        c.handoff.history_mapper = Some(Arc::new(|transcript| {
-            vec![json!({"role": "user", "content": format!("{} items", transcript.len())})]
-        }));
-        c
-    };
+    options.handoff.nest_history = true;
+    options.handoff.history_mapper = Some(Arc::new(|transcript| {
+        vec![json!({"role": "user", "content": format!("{} items", transcript.len())})]
+    }));
     Runner::run(&a, "hi", options).await.expect("run");
     assert_eq!(
         b_model.calls()[0].input,
@@ -921,11 +900,10 @@ async fn nest_handoff_history_mapper_and_flattening() {
     assert!(text.contains("1. user: hi"), "{text}");
 }
 
-/// D-029: `max_function_tool_concurrency` caps how many tools of one turn run at once, results
-/// stay in call order, and 0 is rejected.
+/// D-029: `tools.max_concurrency` caps how many tools of one turn run at once, results stay in
+/// call order, and 0 is rejected.
 #[tokio::test]
-async fn max_function_tool_concurrency_limits_parallelism() {
-    use opai_agents::{RunConfig, ToolExecutionConfig};
+async fn max_concurrency_limits_parallelism() {
     let running = Arc::new(AtomicUsize::new(0));
     let peak = Arc::new(AtomicUsize::new(0));
     let slow = |name: &'static str| {
@@ -959,13 +937,7 @@ async fn max_function_tool_concurrency_limits_parallelism() {
             .model(model)
             .tools(vec![slow("a"), slow("b"), slow("c")]);
         let mut options = RunOptions::default();
-        options.run_config = {
-            let mut c = RunConfig::default();
-            c.tools.execution = Some(ToolExecutionConfig {
-                max_function_tool_concurrency: limit,
-            });
-            c
-        };
+        options.tools.max_concurrency = limit;
         async move { Runner::run(&agent, "go", options).await }
     };
 
@@ -1095,7 +1067,7 @@ async fn a_unit_typed_tool_reaches_its_timeout() {
 /// `session_input_callback` decides the model input while only new items are saved.
 #[tokio::test]
 async fn session_settings_limit_and_input_callback() {
-    use opai_agents::{InMemorySession, RunConfig, Session, SessionSettings};
+    use opai_agents::{InMemorySession, Session, SessionSettings};
     let seeded = || async {
         let session = InMemorySession::shared("s");
         session
@@ -1116,11 +1088,7 @@ async fn session_settings_limit_and_input_callback() {
     )]));
     let mut options = RunOptions::default();
     options.session = Some(session.clone());
-    options.run_config = {
-        let mut c = RunConfig::default();
-        c.session.settings = Some(SessionSettings { limit: Some(2) });
-        c
-    };
+    options.session_settings = Some(SessionSettings { limit: Some(2) });
     Runner::run(&Agent::new("a").model(model.clone()), "new", options)
         .await
         .expect("run");
@@ -1149,18 +1117,14 @@ async fn session_settings_limit_and_input_callback() {
     )]));
     let mut options = RunOptions::default();
     options.session = Some(session.clone());
-    options.run_config = {
-        let mut c = RunConfig::default();
-        c.session.input_callback = Some(Arc::new(|history, new_items| {
-            Box::pin(async move {
-                let mut out = vec![history.last().cloned().unwrap()];
-                out.push(json!({"role": "user", "content": "note"}));
-                out.extend(new_items);
-                Ok(out)
-            })
-        }));
-        c
-    };
+    options.session_input_callback = Some(Arc::new(|history, new_items| {
+        Box::pin(async move {
+            let mut out = vec![history.last().cloned().unwrap()];
+            out.push(json!({"role": "user", "content": "note"}));
+            out.extend(new_items);
+            Ok(out)
+        })
+    }));
     Runner::run(&Agent::new("a").model(model.clone()), "new", options)
         .await
         .expect("run");
@@ -1310,13 +1274,12 @@ async fn tool_output_guardrails_replace_or_raise() {
     );
 }
 
-/// D-026: `reasoning_item_id_policy = Omit` strips reasoning ids from the next turn's input and
+/// D-026: `keep_reasoning_id = false` strips reasoning ids from the next turn's input and
 /// from `to_input_list`, and only from reasoning items.
 #[tokio::test]
-async fn reasoning_item_id_policy_omit_strips_reasoning_ids() {
-    use opai_agents::{ReasoningItemIdPolicy, RunConfig};
+async fn keep_reasoning_id_false_strips_reasoning_ids() {
     let reasoning = json!({"id": "rs_1", "type": "reasoning", "summary": []});
-    let run = |policy: Option<ReasoningItemIdPolicy>| {
+    let run = |keep: bool| {
         let model = Arc::new(ScriptedModel::new([
             ModelStep::output([
                 reasoning.clone(),
@@ -1328,18 +1291,14 @@ async fn reasoning_item_id_policy_omit_strips_reasoning_ids() {
             .model(model.clone())
             .tools(vec![FunctionTool::constant("echo", "e", "x")]);
         let mut options = RunOptions::default();
-        options.run_config = {
-            let mut c = RunConfig::default();
-            c.model.reasoning_item_id_policy = policy;
-            c
-        };
+        options.keep_reasoning_id = keep;
         async move {
             let result = Runner::run(&agent, "go", options).await.expect("run");
             (model.calls()[1].input.clone(), result.to_input_list())
         }
     };
 
-    let (input, list) = run(Some(ReasoningItemIdPolicy::Omit)).await;
+    let (input, list) = run(false).await;
     let reasoning_of = |items: &Value| {
         items
             .as_array()
@@ -1365,7 +1324,7 @@ async fn reasoning_item_id_policy_omit_strips_reasoning_ids() {
             || i["type"] == "function_call_output"
             || i.get("role").is_some()));
 
-    let (input, list) = run(None).await;
+    let (input, list) = run(true).await;
     assert_eq!(reasoning_of(&input)["id"], "rs_1");
     assert_eq!(reasoning_of(&json!(list))["id"], "rs_1");
 }
@@ -1375,15 +1334,15 @@ async fn reasoning_item_id_policy_omit_strips_reasoning_ids() {
 #[tokio::test]
 async fn output_guardrail_blocked_message_replaces_tool_output() {
     use opai_agents::{
-        GuardrailFunctionOutput, OutputGuardrail, OutputGuardrailBlockedMessage, RunConfig,
-        ToolUseBehavior, OUTPUT_GUARDRAIL_BLOCKED_TOOL_OUTPUT,
+        GuardrailFunctionOutput, OutputGuardrail, OutputGuardrailBlockedMessage, ToolUseBehavior,
+        OUTPUT_GUARDRAIL_BLOCKED_TOOL_OUTPUT,
     };
     let trip = || {
         OutputGuardrail::new("g", |_ctx, _agent, _out| async {
             GuardrailFunctionOutput::trip(json!("details"))
         })
     };
-    let tripped = |config: RunConfig, from_tool: bool| async move {
+    let tripped = |message: Option<OutputGuardrailBlockedMessage>, from_tool: bool| async move {
         let step = if from_tool {
             ModelStep::from(ItemHelpers::function_tool_call("secret", "{}", "c1"))
         } else {
@@ -1399,19 +1358,14 @@ async fn output_guardrail_blocked_message_replaces_tool_output() {
             .tool_use_behavior(ToolUseBehavior::StopOnFirstTool)
             .output_guardrails(vec![trip()]);
         let mut options = RunOptions::default();
-        options.run_config = config;
+        options.tools.guardrail_blocked_message = message;
         match Runner::run(&agent, "go", options).await {
             Err(AgentsError::OutputGuardrailTripwire(t)) => t.result,
             other => panic!("expected a tripwire, got {other:?}"),
         }
     };
-    let with = |message| {
-        let mut c = RunConfig::default();
-        c.tools.guardrail_blocked_message = message;
-        c
-    };
 
-    let r = tripped(RunConfig::default(), true).await;
+    let r = tripped(None, true).await;
     assert_eq!(r.agent_output, json!(OUTPUT_GUARDRAIL_BLOCKED_TOOL_OUTPUT));
     assert_eq!(
         r.output.output_info,
@@ -1420,23 +1374,21 @@ async fn output_guardrail_blocked_message_replaces_tool_output() {
     );
 
     let r = tripped(
-        with(Some(OutputGuardrailBlockedMessage::Text(
-            "[blocked]".into(),
-        ))),
+        Some(OutputGuardrailBlockedMessage::Text("[blocked]".into())),
         true,
     )
     .await;
     assert_eq!(r.agent_output, json!("[blocked]"));
 
     let r = tripped(
-        with(Some(OutputGuardrailBlockedMessage::formatter(|args| {
+        Some(OutputGuardrailBlockedMessage::formatter(|args| {
             Some(format!(
                 "{} by {} on {}",
                 args.default_message.len(),
                 args.guardrail_name,
                 args.agent.name
             ))
-        }))),
+        })),
         true,
     )
     .await;
@@ -1447,14 +1399,12 @@ async fn output_guardrail_blocked_message_replaces_tool_output() {
         OutputGuardrailBlockedMessage::formatter(|_| Some(String::new())),
         OutputGuardrailBlockedMessage::formatter(|_| panic!("formatter bug")),
     ] {
-        let r = tripped(with(Some(bad)), true).await;
+        let r = tripped(Some(bad), true).await;
         assert_eq!(r.agent_output, json!(OUTPUT_GUARDRAIL_BLOCKED_TOOL_OUTPUT));
     }
 
     let r = tripped(
-        with(Some(OutputGuardrailBlockedMessage::Text(
-            "[blocked]".into(),
-        ))),
+        Some(OutputGuardrailBlockedMessage::Text("[blocked]".into())),
         false,
     )
     .await;
@@ -1466,7 +1416,8 @@ async fn output_guardrail_blocked_message_replaces_tool_output() {
     assert_eq!(r.output.output_info, json!("details"));
 
     let mut options = RunOptions::default();
-    options.run_config = with(Some(OutputGuardrailBlockedMessage::Text(String::new())));
+    options.tools.guardrail_blocked_message =
+        Some(OutputGuardrailBlockedMessage::Text(String::new()));
     let agent = Agent::new("a").model(Arc::new(ScriptedModel::new([])));
     assert!(matches!(
         Runner::run(&agent, "go", options).await.unwrap_err(),
@@ -1700,12 +1651,14 @@ async fn cancel_on_drop_is_opt_in() {
 #[tokio::test]
 async fn blocked_tool_output_is_withheld_from_the_session_too() {
     use opai_agents::{
-        GuardrailFunctionOutput, InMemorySession, OutputGuardrail, RunConfig, Session,
-        ToolUseBehavior, OUTPUT_GUARDRAIL_BLOCKED_TOOL_OUTPUT as WITHHELD,
+        GuardrailFunctionOutput, InMemorySession, OutputGuardrail, OutputGuardrailBlockedMessage,
+        Session, ToolUseBehavior, OUTPUT_GUARDRAIL_BLOCKED_TOOL_OUTPUT as WITHHELD,
     };
     let reasoning = json!({"id": "rs1", "type": "reasoning", "summary": []});
     let call = |name: &str, id: &str| ItemHelpers::function_tool_call(name, "{}", id);
-    let run = |steps: Vec<ModelStep>, behavior: ToolUseBehavior, config: RunConfig| async move {
+    let run = |steps: Vec<ModelStep>,
+               behavior: ToolUseBehavior,
+               message: Option<OutputGuardrailBlockedMessage>| async move {
         let trip = OutputGuardrail::new("g", |_c, _a, _o| async {
             GuardrailFunctionOutput::trip(json!("x"))
         });
@@ -1720,7 +1673,7 @@ async fn blocked_tool_output_is_withheld_from_the_session_too() {
         let session = InMemorySession::shared("s");
         let mut options = RunOptions::default();
         options.session = Some(session.clone());
-        options.run_config = config;
+        options.tools.guardrail_blocked_message = message;
         assert!(matches!(
             Runner::run(&agent, "go", options).await,
             Err(AgentsError::OutputGuardrailTripwire(_))
@@ -1757,7 +1710,7 @@ async fn blocked_tool_output_is_withheld_from_the_session_too() {
     let items = run(
         vec![ModelStep::from(call("secret", "c1"))],
         first.clone(),
-        RunConfig::default(),
+        None,
     )
     .await;
     assert_eq!(
@@ -1766,7 +1719,7 @@ async fn blocked_tool_output_is_withheld_from_the_session_too() {
     );
 
     let two = ModelStep::output([call("echo", "c1"), call("secret", "c2")]);
-    let items = run(vec![two], first.clone(), RunConfig::default()).await;
+    let items = run(vec![two], first.clone(), None).await;
     assert_eq!(
         items,
         [
@@ -1779,17 +1732,10 @@ async fn blocked_tool_output_is_withheld_from_the_session_too() {
         "every output of the turn is withheld, not only the final one"
     );
 
-    let custom = {
-        let mut c = RunConfig::default();
-        c.tools.guardrail_blocked_message = Some(opai_agents::OutputGuardrailBlockedMessage::Text(
-            "[blocked]".into(),
-        ));
-        c
-    };
     let items = run(
         vec![ModelStep::from(call("secret", "c1"))],
         first.clone(),
-        custom,
+        Some(OutputGuardrailBlockedMessage::Text("[blocked]".into())),
     )
     .await;
     assert_eq!(items[2], pair("function_call_output", "[blocked]"));
@@ -1800,7 +1746,7 @@ async fn blocked_tool_output_is_withheld_from_the_session_too() {
             call("secret", "c1"),
         ])],
         first.clone(),
-        RunConfig::default(),
+        None,
     )
     .await;
     assert_eq!(
@@ -1812,7 +1758,7 @@ async fn blocked_tool_output_is_withheld_from_the_session_too() {
     let items = run(
         vec![ModelStep::output([reasoning.clone(), call("secret", "c1")])],
         first.clone(),
-        RunConfig::default(),
+        None,
     )
     .await;
     assert_eq!(
@@ -1829,7 +1775,7 @@ async fn blocked_tool_output_is_withheld_from_the_session_too() {
         ToolUseBehavior::StopAtTools {
             names: vec!["secret".into()],
         },
-        RunConfig::default(),
+        None,
     )
     .await;
     assert_eq!(
@@ -1848,7 +1794,7 @@ async fn blocked_tool_output_is_withheld_from_the_session_too() {
     let items = run(
         vec![ModelStep::from(ItemHelpers::text_message("PLAIN"))],
         ToolUseBehavior::RunLlmAgain,
-        RunConfig::default(),
+        None,
     )
     .await;
     assert_eq!(items, [pair("user", "")]);

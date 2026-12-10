@@ -67,11 +67,11 @@ async fn export_one_run(
     input: &str,
     processor: &BatchedProcessor,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let result = Runner::run(
-        agent,
-        input,
-        RunOptions::new().workflow_name("trace-export"),
-    )
+    let result = Runner::run(agent, input, {
+        let mut opts = RunOptions::new();
+        opts.tracing.workflow_name = Some("trace-export".into());
+        opts
+    })
     .await?;
     print::run_items(&result);
     // The writer is behind: ask it to catch up before the process ends.

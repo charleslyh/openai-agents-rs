@@ -5,8 +5,7 @@ use std::sync::Arc;
 
 use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{
-    Agent, InMemorySession, RunConfig, RunOptions, Runner, Session, SessionInputCallback,
-    SessionSettings,
+    Agent, InMemorySession, RunOptions, Runner, Session, SessionInputCallback, SessionSettings,
 };
 use serde_json::{json, Value};
 
@@ -42,7 +41,11 @@ fn output() -> Value {
 }
 
 /// Run "next" over `history` and return the model's input and the session afterwards.
-async fn run(history: Vec<Value>, config: RunConfig) -> (Value, Vec<Value>) {
+async fn run(
+    history: Vec<Value>,
+    callback: Option<SessionInputCallback>,
+    settings: Option<SessionSettings>,
+) -> (Value, Vec<Value>) {
     let session = InMemorySession::shared("s");
     session.add_items(history).await.unwrap();
     let model = Arc::new(ScriptedModel::new([ModelStep::from(
@@ -51,7 +54,8 @@ async fn run(history: Vec<Value>, config: RunConfig) -> (Value, Vec<Value>) {
     let agent = Agent::new("a").model(model.clone());
     let mut options = RunOptions::default();
     options.session = Some(session.clone());
-    options.run_config = config;
+    options.session_input_callback = callback;
+    options.session_settings = settings;
     Runner::run(&agent, "next", options).await.expect("run");
     let input = model.calls()[0].input.clone();
     (input, session.get_items(None).await.unwrap())
@@ -68,16 +72,11 @@ async fn a_callback_that_edits_history_in_place_does_not_resave_it() {
             Ok(history)
         })
     });
-    let config = {
-        let mut c = RunConfig::default();
-        c.session.input_callback = Some(callback);
-        c
-    };
     let history = vec![
         json!({"role": "user", "content": "long long long"}),
         json!({"role": "assistant", "content": "answer answer"}),
     ];
-    let (input, stored) = run(history, config).await;
+    let (input, stored) = run(history, Some(callback), None).await;
     assert_eq!(
         short(&input),
         [
@@ -101,7 +100,7 @@ async fn a_callback_that_edits_history_in_place_does_not_resave_it() {
 #[tokio::test]
 async fn stored_calls_without_an_output_are_not_sent_to_the_model() {
     let history = vec![json!({"role": "user", "content": "u1"}), call()];
-    let (input, _) = run(history, RunConfig::default()).await;
+    let (input, _) = run(history, None, None).await;
     assert_eq!(
         short(&input),
         [item("user", Some("u1")), item("user", Some("next"))]
@@ -116,12 +115,7 @@ async fn a_limit_that_cuts_a_call_from_its_output_drops_the_output() {
         json!({"role": "user", "content": "a"}),
         json!({"role": "assistant", "content": "b"}),
     ];
-    let config = {
-        let mut c = RunConfig::default();
-        c.session.settings = Some(SessionSettings { limit: Some(3) });
-        c
-    };
-    let (input, _) = run(history, config).await;
+    let (input, _) = run(history, None, Some(SessionSettings { limit: Some(3) })).await;
     assert_eq!(
         short(&input),
         [
@@ -141,7 +135,7 @@ async fn duplicate_stored_items_are_merged() {
         call(),
         output(),
     ];
-    let (input, _) = run(history, RunConfig::default()).await;
+    let (input, _) = run(history, None, None).await;
     assert_eq!(
         short(&input),
         [
@@ -162,12 +156,12 @@ async fn the_hidden_origin_key_never_reaches_the_model_or_the_session() {
             Ok(all)
         })
     });
-    let config = {
-        let mut c = RunConfig::default();
-        c.session.input_callback = Some(callback);
-        c
-    };
-    let (input, stored) = run(vec![json!({"role": "user", "content": "old"})], config).await;
+    let (input, stored) = run(
+        vec![json!({"role": "user", "content": "old"})],
+        Some(callback),
+        None,
+    )
+    .await;
     for item in input.as_array().unwrap().iter().chain(stored.iter()) {
         assert!(item.get("_agents_session_origin").is_none(), "{item}");
     }

@@ -87,7 +87,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let mut options = RunOptions::new().hooks(trace.clone() as Arc<dyn RunHooks>);
         let label = user.as_ref().map_or("no user", |u| u.name);
         if let Some(user) = user {
-            options = options.context(user);
+            options = options.insert_context(user);
         }
         // The trace holds one call per run, so the first call belongs to this run.
         let calls_before = trace.calls().len();

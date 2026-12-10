@@ -409,87 +409,74 @@ async fn to_input_list_includes_new_items() {
     assert!(list.len() >= 2);
 }
 
-/// `RunConfig` is built from topic groups; the chain methods and field assignment agree.
+/// `RunOptions`'s remaining groups (`tracing`, `handoff`) are built from the same chain methods
+/// or direct field assignment; model selection/settings are plain top-level fields, not a group,
+/// so `.model_settings(..)` and direct assignment of `model_settings` are compared the same way.
+/// (Before `ModelPipeline` was removed, this compared `.model_opts(|m| ..)` against
+/// `assigned.model.settings = ..`; the fields themselves, and what this test checks about them,
+/// are unchanged -- they are just no longer behind a `model` group.)
 #[test]
-fn run_config_groups_chain_and_assign_alike() {
-    use opai_agents::{HandoffOptions, ModelOptions, ModelSettings, RunConfig, TracingOptions};
+fn run_options_groups_chain_and_assign_alike() {
+    use opai_agents::{HandoffOptions, ModelSettings, RunOptions, TracingOptions};
 
     let settings = ModelSettings {
         temperature: Some(0.2),
         ..Default::default()
     };
-    let chained = RunConfig::default()
-        .with_model(ModelOptions::new().settings(settings.clone()))
-        .with_tracing(
-            TracingOptions::new()
+    let chained = RunOptions::new()
+        .model_settings(settings.clone())
+        .tracing(
+            TracingOptions::default()
                 .workflow_name("support")
                 .group_id("thread-1")
                 .disabled(true),
         )
-        .with_handoff(HandoffOptions::new().nest_history(true));
+        .handoff(HandoffOptions::default().nest_history(true));
 
-    let mut assigned = RunConfig::default();
-    assigned.model.settings = Some(settings);
+    let mut assigned = RunOptions::new();
+    assigned.model_settings = Some(settings);
     assigned.tracing.workflow_name = Some("support".into());
     assigned.tracing.group_id = Some("thread-1".into());
-    assigned.tracing.disabled = true;
+    assigned.tracing.disabled = Some(true);
     assigned.handoff.nest_history = true;
 
     assert_eq!(format!("{chained:?}"), format!("{assigned:?}"));
     assert!(format!("{chained:?}").contains("support"));
 }
 
-/// `RunOptions::default` names the workflow; the grouped default tracing keeps that.
+/// `RunOptions::default` names the workflow; the default tracing group keeps that.
 #[test]
 fn run_options_default_names_the_workflow() {
     let options = opai_agents::RunOptions::default();
     assert_eq!(
-        options.run_config.tracing.workflow_name.as_deref(),
+        options.tracing.workflow_name.as_deref(),
         Some("Agent workflow")
     );
-    assert!(!options.run_config.tracing.disabled);
+    assert!(!options.tracing.disabled_override());
 }
 
-/// One chain replaces the nested `RunOptions { run_config: RunConfig { model_settings .. } }`.
+/// One chain sets everything model-related directly on `RunOptions`, no nested container.
 #[test]
 fn run_options_chain_sets_model_knobs_in_one_line() {
     use opai_agents::{ModelSettings, RunOptions};
 
-    let options = RunOptions::new()
-        .max_turns(3)
-        .temperature(0.2)
-        .max_tokens(64)
-        .workflow_name("chain");
-    let settings = options
-        .run_config
-        .model
-        .settings
-        .as_ref()
-        .expect("settings");
+    let mut options = RunOptions::new().max_turns(3);
+    options.model_settings = Some(ModelSettings {
+        temperature: Some(0.2),
+        max_tokens: Some(64),
+        ..Default::default()
+    });
+    options.tracing.workflow_name = Some("chain".into());
+    options.tools.max_concurrency = Some(4);
+    let settings = options.model_settings.as_ref().expect("settings");
     assert_eq!(options.max_turns, Some(3));
     assert_eq!(settings.temperature, Some(0.2));
     assert_eq!(settings.max_tokens, Some(64));
-    assert_eq!(
-        options.run_config.tracing.workflow_name.as_deref(),
-        Some("chain")
-    );
-
-    // `tune` edits the settings already there instead of replacing them.
-    let options = options.tune(|s| s.top_p = Some(0.9));
-    let settings = options
-        .run_config
-        .model
-        .settings
-        .as_ref()
-        .expect("settings");
-    assert_eq!(settings.temperature, Some(0.2));
-    assert_eq!(settings.top_p, Some(0.9));
+    assert_eq!(options.tracing.workflow_name.as_deref(), Some("chain"));
+    assert_eq!(options.tools.max_concurrency, Some(4));
 
     // A whole settings value replaces them.
     let options = options.model_settings(ModelSettings::default());
-    assert_eq!(
-        options.run_config.model.settings,
-        Some(ModelSettings::default())
-    );
+    assert_eq!(options.model_settings, Some(ModelSettings::default()));
     assert_eq!(RunOptions::new().unlimited_turns().max_turns, None);
 }
