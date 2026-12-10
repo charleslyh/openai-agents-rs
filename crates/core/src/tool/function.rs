@@ -19,6 +19,9 @@ pub struct FunctionTool {
     pub params_json_schema: Value,
     /// Invocation callback.
     pub on_invoke_tool: ToolInvoker,
+    /// The tool's own invocation, before any [`with_interceptor`](FunctionTool::with_interceptor)
+    /// wrapping. Kept so adding an interceptor twice replaces the first instead of stacking them.
+    pub(crate) base_invoke_tool: ToolInvoker,
     /// Whether the schema is strict.
     pub strict_json_schema: bool,
     /// Whether the tool is enabled.
@@ -91,14 +94,16 @@ impl FunctionTool {
         Fut: Future<Output = Result<ToolOutput, AgentsError>> + Send + 'static,
     {
         let on_invoke = Arc::new(on_invoke);
+        let base: ToolInvoker = Arc::new(move |ctx, args| {
+            let on_invoke = Arc::clone(&on_invoke);
+            Box::pin(async move { on_invoke(ctx, args).await })
+        });
         Self {
             name: name.into(),
             description: description.into(),
             params_json_schema,
-            on_invoke_tool: Arc::new(move |ctx, args| {
-                let on_invoke = Arc::clone(&on_invoke);
-                Box::pin(async move { on_invoke(ctx, args).await })
-            }),
+            on_invoke_tool: Arc::clone(&base),
+            base_invoke_tool: base,
             strict_json_schema: true,
             is_enabled: ToolEnabled::Fixed(true),
             needs_resolution: NeedsResolution::Fixed(false),
@@ -252,14 +257,16 @@ impl FunctionTool {
         let policy = tool.policy();
         let requires = tool.requires().to_vec();
         let invoke_tool = Arc::clone(&tool);
+        let base: ToolInvoker = Arc::new(move |ctx, _args| {
+            let invoke_tool = Arc::clone(&invoke_tool);
+            Box::pin(async move { invoke_tool.call(&ctx).await })
+        });
         Self {
             name: spec.name,
             description: spec.description,
             params_json_schema: spec.params_json_schema,
-            on_invoke_tool: Arc::new(move |ctx, _args| {
-                let invoke_tool = Arc::clone(&invoke_tool);
-                Box::pin(async move { invoke_tool.call(&ctx).await })
-            }),
+            on_invoke_tool: Arc::clone(&base),
+            base_invoke_tool: base,
             strict_json_schema: spec.strict_json_schema,
             is_enabled: policy.is_enabled,
             needs_resolution: policy.needs_resolution,

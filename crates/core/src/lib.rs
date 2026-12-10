@@ -34,7 +34,7 @@ pub mod strict_schema;
 pub(crate) mod support;
 pub mod tool;
 pub mod tool_guardrails;
-pub mod tool_middleware;
+pub mod tool_interceptor;
 pub mod tracing;
 pub mod usage;
 pub mod utf8_stream;
@@ -157,7 +157,7 @@ pub use tool_guardrails::{
     ToolInputGuardrailResult, ToolOutputGuardrail, ToolOutputGuardrailData,
     ToolOutputGuardrailResult,
 };
-pub use tool_middleware::{NextTool, ToolMiddleware};
+pub use tool_interceptor::{NextTool, ToolInterceptor};
 pub use tracing::TracingConfig;
 pub use usage::{InputTokensDetails, OutputTokensDetails, RequestUsage, Usage};
 

@@ -125,7 +125,7 @@ TIERS: dict[str, int] = {
     "tool_guardrails": 2,
     "guardrail": 2,
     "tool": 2,
-    "tool_middleware": 2,
+    "tool_interceptor": 2,
     "run_state": 2,
     "agent": 2,
     "handoffs": 2,
