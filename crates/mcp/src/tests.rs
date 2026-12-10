@@ -14,7 +14,7 @@ use opai_agents_core::error::AgentsError;
 use opai_agents_core::run_context::RunContextWrapper;
 use opai_agents_core::tool::{FunctionTool, NeedsResolution, ToolContext};
 use opai_agents_core::{
-    mcp_function_tools, render_tool_result, McpCallToolResult, McpConfig, McpServer,
+    mcp_function_tools, render_tool_result, McpCallToolResult, McpServer, McpSettings,
 };
 
 use super::rpc::{Connector, Transport};
@@ -344,7 +344,7 @@ async fn invoke(tool: &FunctionTool, arguments: &str) -> Result<Value, AgentsErr
         .map(|r| r.value().cloned().unwrap())
 }
 
-async fn convert(client: McpClient, config: McpConfig) -> Result<Vec<FunctionTool>, AgentsError> {
+async fn convert(client: McpClient, config: McpSettings) -> Result<Vec<FunctionTool>, AgentsError> {
     let server: Arc<dyn McpServer> = client.shared();
     mcp_function_tools(
         &[server],
@@ -362,7 +362,7 @@ async fn function_tools_validate_arguments_and_render_results() {
         {"name": "bare", "title": "Bare title", "inputSchema": {"type": "object"}},
     ]})]);
     let client = client.require_approval(RequireApproval::Always);
-    let tools = convert(client, McpConfig::default()).await.unwrap();
+    let tools = convert(client, McpSettings::default()).await.unwrap();
     let (a, bare) = (&tools[0], &tools[1]);
     assert_eq!(a.description, "a tool");
     assert_eq!(bare.description, "Bare title", "falls back to the title");
@@ -404,13 +404,15 @@ async fn function_tools_validate_arguments_and_render_results() {
 #[tokio::test]
 async fn strict_conversion_is_opt_in() {
     let page = || vec![json!({"tools": [tool_json("a")]})];
-    let strict = McpConfig {
+    let strict = McpSettings {
         convert_schemas_to_strict: true,
     };
     let tools = convert(fake(page()).0, strict).await.unwrap();
     assert!(tools[0].strict_json_schema);
     assert_eq!(tools[0].params_json_schema["additionalProperties"], false);
-    let tools = convert(fake(page()).0, McpConfig::default()).await.unwrap();
+    let tools = convert(fake(page()).0, McpSettings::default())
+        .await
+        .unwrap();
     assert!(!tools[0].strict_json_schema);
 }
 
@@ -422,7 +424,7 @@ async fn duplicate_names_across_servers_are_rejected() {
     let two: Arc<dyn McpServer> = fake(vec![json!({"tools": [tool_json("dup")]})]).0.shared();
     let error = mcp_function_tools(
         &[one, two],
-        &McpConfig::default(),
+        &McpSettings::default(),
         &RunContextWrapper::new(None),
         &Agent::new("a"),
     )

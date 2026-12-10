@@ -12,9 +12,10 @@ use crate::tool::FunctionTool;
 
 use super::{render_tool_result, McpServer, McpTool};
 
-/// How an agent turns MCP tools into function tools (Python: `MCPConfig`).
+/// How an agent turns MCP tools into function tools (Python: `MCPConfig`, named `McpSettings`
+/// here because it is a plain settings value, not a config object with behaviour).
 #[derive(Debug, Clone, Copy, Default)]
-pub struct McpConfig {
+pub struct McpSettings {
     /// Rewrite each tool's input schema into OpenAI's strict form. A schema that cannot be made
     /// strict is used as it is.
     pub convert_schemas_to_strict: bool,
@@ -51,7 +52,7 @@ fn check_required_arguments(
 fn to_function_tool(
     server: &Arc<dyn McpServer>,
     tool: McpTool,
-    config: &McpConfig,
+    config: &McpSettings,
 ) -> FunctionTool {
     let mut schema = tool.input_schema.clone();
     if schema.get("properties").is_none() {
@@ -116,7 +117,7 @@ fn to_function_tool(
 /// Two servers offering the same tool name is an error: the model could not tell them apart.
 pub async fn mcp_function_tools(
     servers: &[Arc<dyn McpServer>],
-    config: &McpConfig,
+    config: &McpSettings,
     context: &RunContextWrapper,
     agent: &Agent,
 ) -> Result<Vec<FunctionTool>, AgentsError> {

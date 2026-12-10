@@ -15,5 +15,5 @@ mod tools;
 mod types;
 
 pub use server::McpServer;
-pub use tools::{mcp_function_tools, McpConfig};
+pub use tools::{mcp_function_tools, McpSettings};
 pub use types::{render_tool_result, McpCallToolResult, McpTool};

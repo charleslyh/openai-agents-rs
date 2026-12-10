@@ -13,7 +13,7 @@ use serde_json::json;
 
 fn options_with(session: Arc<dyn Session>, memory: Arc<FactMemory>) -> RunOptions {
     let mut options = RunOptions::new().session(session);
-    options.run_config.model = ModelOptions::new().middleware(FactRecall::new(memory));
+    options.run_config.model.input_filter = Some(FactRecall::new(memory).into_filter());
     options
 }
 

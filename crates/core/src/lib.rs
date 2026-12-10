@@ -79,7 +79,7 @@ pub use items::{
 };
 pub use lifecycle::{AgentHooks, LlmAttempt, RunHooks};
 pub use mcp::{
-    mcp_function_tools, render_tool_result, McpCallToolResult, McpConfig, McpServer, McpTool,
+    mcp_function_tools, render_tool_result, McpCallToolResult, McpServer, McpSettings, McpTool,
 };
 pub use memory::{
     keyword_rank, parse_changes,

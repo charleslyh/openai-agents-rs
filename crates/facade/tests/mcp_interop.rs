@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 
 use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::{
-    mcp_function_tools, Agent, AgentsError, McpClient, McpConfig, McpServer, RequireApproval,
+    mcp_function_tools, Agent, AgentsError, McpClient, McpServer, McpSettings, RequireApproval,
     RunContextWrapper, RunOptions, Runner, StdioParams, StreamableHttpParams, ToolFilter,
 };
 use serde_json::{json, Value};
@@ -215,7 +215,7 @@ async fn function_tools_match_what_the_python_sdk_builds() {
     let client: Arc<dyn McpServer> = stdio_client(&python).shared();
     let tools = mcp_function_tools(
         std::slice::from_ref(&client),
-        &McpConfig::default(),
+        &McpSettings::default(),
         &context(),
         &Agent::new("oracle"),
     )

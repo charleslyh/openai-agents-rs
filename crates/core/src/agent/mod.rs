@@ -15,7 +15,7 @@ use crate::error::AgentsError;
 use crate::guardrail::{InputGuardrail, OutputGuardrail};
 use crate::handoffs::Handoff;
 use crate::lifecycle::AgentHooks;
-use crate::mcp::{McpConfig, McpServer};
+use crate::mcp::{McpServer, McpSettings};
 use crate::model::ModelRef;
 use crate::model_settings::{get_default_model_settings, ModelSettings};
 use crate::run_context::RunContextWrapper;
@@ -173,7 +173,7 @@ pub struct Agent {
     /// MCP servers whose tools the agent can call (Python: `Agent.mcp_servers`).
     pub mcp_servers: Vec<Arc<dyn McpServer>>,
     /// How MCP tools become function tools (Python: `Agent.mcp_config`).
-    pub mcp_config: McpConfig,
+    pub mcp_config: McpSettings,
     /// Mounted [`Capability`] bundles (Rust-only); add with [`Agent::capability`].
     capabilities: Vec<MountedCapability>,
 }
@@ -214,7 +214,7 @@ impl Agent {
             output_guardrails: Vec::new(),
             hooks: None,
             mcp_servers: Vec::new(),
-            mcp_config: McpConfig::default(),
+            mcp_config: McpSettings::default(),
             capabilities: Vec::new(),
         }
     }
@@ -226,7 +226,7 @@ impl Agent {
     }
 
     /// Settings for converting MCP tools.
-    pub fn mcp_config(mut self, config: McpConfig) -> Self {
+    pub fn mcp_config(mut self, config: McpSettings) -> Self {
         self.mcp_config = config;
         self
     }

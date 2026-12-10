@@ -6,7 +6,7 @@ server manager. Optional: reached through the facade's `mcp` feature, which is *
 
 ## Hard rules
 
-- **The contract stays in core.** `McpServer`, `McpTool`, `McpCallToolResult`, `McpConfig` and
+- **The contract stays in core.** `McpServer`, `McpTool`, `McpCallToolResult`, `McpSettings` and
   `mcp_function_tools` live in `crates/core/src/mcp/`. Anything that implements `McpServer` works,
   including an in-process source that needs no transport. Do not move these here.
 - **Do not put `reqwest` or `tokio/process` in core.** That dependency is the reason this is a
