@@ -289,11 +289,9 @@ async fn run_loop_inner(
     // still builds the guard, but it is inactive so no events reach the processors.
     let _root = crate::tracing::trace_with_config(
         &workflow,
-        crate::tracing::TraceConfig {
-            trace_id: options.run_config.tracing.trace_id.clone(),
-            group_id: options.run_config.tracing.group_id.clone(),
-            metadata: options.run_config.tracing.metadata.clone(),
-        },
+        options.run_config.tracing.trace_id.clone(),
+        options.run_config.tracing.group_id.clone(),
+        options.run_config.tracing.metadata.clone(),
     );
 
     TurnLoop::new(LoopInit {

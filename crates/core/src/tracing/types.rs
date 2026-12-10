@@ -21,18 +21,6 @@ impl TracingConfig {
     }
 }
 
-/// Optional trace identity supplied by the caller (Python: `RunConfig.trace_id` / `group_id` /
-/// `trace_metadata`).
-#[derive(Debug, Clone, Default)]
-pub struct TraceConfig {
-    /// Use this trace id instead of generating one.
-    pub trace_id: Option<String>,
-    /// Grouping identifier, e.g. a chat thread id.
-    pub group_id: Option<String>,
-    /// Arbitrary metadata attached to the trace.
-    pub metadata: Option<Value>,
-}
-
 /// A workflow-level trace (Python: `Trace`).
 #[derive(Debug, Clone)]
 pub struct Trace {

@@ -8,7 +8,7 @@ mod types;
 pub use processor::{
     add_trace_processor, flush_traces, set_trace_processors, InMemoryProcessor, TracingProcessor,
 };
-pub use types::{Span, SpanData, SpanError, Trace, TraceConfig, TracingConfig};
+pub use types::{Span, SpanData, SpanError, Trace, TracingConfig};
 
 pub(crate) use processor::TracingState;
 
@@ -85,7 +85,7 @@ pub fn current_span_id() -> Option<String> {
 /// Disable or enable tracing on `Runtime::global()` (Python: `set_tracing_disabled`).
 ///
 /// Tracing is off when *either* the runtime's switch or the current run's
-/// `RunConfig.tracing_disabled` is set. For a runtime of your own use
+/// `RunOptions.tracing.disabled` is set. For a runtime of your own use
 /// `Runtime::set_tracing_disabled`.
 pub fn set_tracing_disabled(disabled: bool) {
     global_state().set_disabled(disabled);
@@ -297,16 +297,26 @@ pub fn leave_turn_span() -> SpanScopeGuard {
 
 /// Start a root trace (Python: `trace(...)`).
 pub fn trace(workflow_name: &str) -> TraceGuard {
-    trace_with_config(workflow_name, TraceConfig::default())
+    trace_with_config(workflow_name, None, None, None)
 }
 
 /// Start a root trace with an explicit id / group / metadata.
-pub fn trace_with_config(workflow_name: &str, config: TraceConfig) -> TraceGuard {
+///
+/// The three optional values are passed as arguments rather than bundled in a struct: they are
+/// exactly the fields the caller already holds on `TracingOptions`, and a `TraceConfig` mirror of
+/// them made every caller copy field by field, which is one more place to forget when a field is
+/// added.
+pub fn trace_with_config(
+    workflow_name: &str,
+    trace_id: Option<String>,
+    group_id: Option<String>,
+    metadata: Option<Value>,
+) -> TraceGuard {
     let t = Trace {
-        trace_id: config.trace_id.unwrap_or_else(gen_trace_id),
+        trace_id: trace_id.unwrap_or_else(gen_trace_id),
         workflow_name: workflow_name.to_string(),
-        group_id: config.group_id,
-        metadata: config.metadata,
+        group_id,
+        metadata,
     };
     let state = current_state();
     if disabled_in(&state) {
