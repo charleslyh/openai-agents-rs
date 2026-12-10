@@ -151,7 +151,7 @@ Ordered like the web demo's capability checklist, one knowledge point per exampl
 | 37 | `run_context` | Output and observability | `RunOptions::context` read inside a tool |
 | 38 | `dynamic_instructions` | Output and observability | Instructions generated from the run context |
 | 39 | `hooks` | Output and observability | `RunHooks` / `AgentHooks` |
-| 40 | `model_middleware` | Output and observability | `ModelMiddleware`: redact and rewrite what is sent to the model (Rust-only) |
+| 40 | `model_input_filter` | Output and observability | `CallModelInputFilter`: redact and rewrite what is sent to the model |
 | 41 | `usage` | Output and observability | `RunResult::usage` |
 | 42 | `tracing` | Output and observability | Custom `TracingProcessor` |
 | 43 | `trace_export` | Output and observability | Batched console/JSONL export and metrics (Rust-only) |
@@ -163,7 +163,7 @@ Ordered like the web demo's capability checklist, one knowledge point per exampl
 | 49 | `providers` | Run control | `ProviderRegistry`: route model names to several providers (Rust-only) |
 | 50 | `context_reducers` | Conversation and memory | `ContextReducer`: rewrite, drop and summarize strategies, `ChainReducer`, your own `ExchangeSelector` (Rust-only) |
 | 51 | `long_term_memory` | Conversation and memory | `OffloadToolOutputs` with the `read_offloaded` tool, and `FactMemorySession` + `FactRecall` (Rust-only) |
-| 52 | `tool_middleware` | Tools | `ToolMiddleware`: wrap, rewrite or short-circuit a tool call (Rust-only) |
+| 52 | `tool_interceptor` | Tools | `ToolInterceptor`: wrap, rewrite or short-circuit a tool call (Rust-only) |
 | 53 | `tool_policy` | Tools | `#[derive(ToolMeta)]` annotations: argument constraints, per-call approval, custom failure text (Rust-only) |
 | 54 | `fire_and_forget` | Streaming | Read only the event stream; the last event `RunCompleted` gives the outcome, final output and usage (Rust-only) |
 | 55 | `multimodal_input` | Conversation and memory | `ContentPart` + `ItemHelpers::user_message`: text, image, audio and file parts in one input item (Rust-only) |
@@ -331,8 +331,9 @@ no key needed):
   namespace only. `InMemoryBlobStore` is built in; `FileBlobStore` (feature `sessions`) keeps
   files under a directory named by a digest of the namespace, with `0600` permissions.
 - **Long-term facts.** `FactMemorySession` extracts short facts from what the *user* said after
-  each save (`ModelFactExtractor`: one model call per save); `FactRecall` is a `ModelMiddleware`
-  that puts the relevant facts into the instructions of later calls, in any conversation of the same
+  each save (`ModelFactExtractor`: one model call per save); `FactRecall::into_filter()` is a
+  `CallModelInputFilter` that puts the relevant facts into the instructions of later calls, in any
+  conversation of the same
   scope. Tool output is never a source, recalled facts are marked as data and are not saved to the
   history, and `FactMemory::list` / `forget` / `forget_all` let a person see and delete what is
   kept. Retrieval is by keywords; implement `FactStore::search` for anything smarter.

@@ -6,8 +6,10 @@ The SDK is a Cargo workspace. `opai-agents` (the facade, `crates/facade`) re-exp
 `opai_agents_core::*` plus the optional crates, so every path below is reachable from
 `opai_agents::…` without naming the crate — except where a row says otherwise.
 
-`RunConfig` rows below use Python's flat field names; the Rust fields are grouped by topic
-(`config.model.settings`, `config.tracing.workflow_name`, ...). See the table in
+`RunConfig` rows below use Python's flat field names; in Rust those fields live directly on
+`RunOptions` (`options.model_settings`, `options.tracing.workflow_name`, ...) — model selection,
+provider, settings and the input filter are their own top-level fields, not a group; `tracing`,
+`handoff` and `tools` remain grouped. See the table in
 [MIGRATION-FROM-PYTHON.md](./MIGRATION-FROM-PYTHON.md#runconfig-groups).
 
 | Python (`agents.*`) | Rust crate | Where |
@@ -61,7 +63,7 @@ Legend: **X** = out of scope (OpenAI-hosted) · **S** = supported · **P** = par
 | `@function_tool` / proc-macro | S | Full `schemars` schema; `Vec<T>`, nested structs, enums and `Option<T>` supported |
 | Tool context injection | S | Optional first `ToolContext` / `RunContextWrapper` parameter |
 | Parallel function tools | S | `join_all`; results ordered by model tool-call order |
-| `ToolExecutionConfig.max_function_tool_concurrency` | S | `RunConfig.tool_execution`; slots free on completion, results keep call order (D-029) |
+| `ToolExecutionConfig.max_function_tool_concurrency` | S | `options.tools.max_concurrency` (the one-field `ToolExecutionConfig` was folded in, X-042); slots free on completion, results keep call order (D-029) |
 | `FunctionTool` `timeout_seconds` / `timeout_behavior` / `timeout_error_function` | S | `ToolTimeoutError` for `RaiseException`; parity-tested message (D-029) |
 | `failure_error_function` | P | Sync formatter or `raise_on_error`; default message sent to the model (B7) |
 | `tool_use_behavior` callable | P | Sync `ToolUseBehavior::Custom` |
@@ -125,8 +127,10 @@ them like any other provider event, and it reads the response id out of them whe
 `presence_penalty`, `tool_choice` (typed enum), `parallel_tool_calls`, `truncation`, `max_tokens`,
 `reasoning`, `verbosity`, `metadata`, `store`, `top_logprobs`, `include_usage`,
 `response_include`, `extra_body`, `extra_headers`, `extra_query`, `preserve_raw_usage`,
-`extra_args`, `timeout`, `retry`. `resolve()` overlays non-`None` values and merges dictionaries,
-matching Python; `retry` is merged field by field (D-034).
+`extra_args`, `timeout`, `retry`. `opai_agents::model_settings::merge(base, over)` overlays
+non-`None` values and merges dictionaries, matching Python's effect (`ModelSettings.resolve`); it is
+a free function here rather than a method, so the merge rule lives with the layer that holds both
+values. `retry` and `reasoning` are merged field by field (D-034, X-036).
 
 `reasoning` is a typed `Reasoning { effort, summary, extra }` (Python: `openai.types.shared.Reasoning`;
 unknown effort/summary strings and untyped fields such as `mode` round-trip). Responses sends it as
@@ -148,8 +152,8 @@ Request-body precedence, highest first (matching Python):
    requires these keys to be *typed* SDK parameters; arbitrary fields belong in `extra_body`
    (D-025).
 
-`resolve()` replaces every mapping when the override is not `None`, except `extra_args`, whose
-dictionaries are merged (`model_settings.py:273`).
+The overlay (Python: `ModelSettings.resolve`) replaces every mapping when the override sets it,
+except `extra_args`, whose dictionaries are merged (`model_settings.py:273`).
 
 ## Run items
 
@@ -193,7 +197,7 @@ dictionaries are merged (`model_settings.py:273`).
 | MCP protocol 2026-07-28 (stateless) | S | Rust-only ahead of Python. `server/discover` first, per-request `_meta` (version, capabilities, client info), `Mcp-Method` / `Mcp-Name` headers, `ttlMs` honoured for the tool list; falls back to the `initialize` handshake for older servers (X-026) |
 | MCP 2026-07-28: multi round-trip requests (`input_required`), `subscriptions/listen`, tasks extension, `x-mcp-header` | N | `input_required` is reported as an error; the client declares no capability that could answer it |
 | `MCPServerSse` (legacy SSE transport) | N | Superseded by streamable HTTP |
-| `Agent.mcp_servers`, `Agent.mcp_config.convert_schemas_to_strict` | S | Tools listed every turn |
+| `Agent.mcp_servers`, `Agent.mcp_config.convert_schemas_to_strict` | S | Tools listed every turn; the Rust field is `Agent.mcp_settings` |
 | `tool_filter` (static, dynamic), `cache_tools_list`, `require_approval`, `use_structured_content` | S | |
 | `include_server_in_tool_names`, `tool_meta_resolver`, retries, prompts, resources, `mcp_tools_span` | N | D-041 |
 | `HostedMCPTool` | X | OpenAI-hosted |
@@ -203,7 +207,7 @@ dictionaries are merged (`model_settings.py:273`).
 | Capability | Status | Notes |
 |------------|--------|-------|
 | `Session` trait, `InMemorySession` | S | `RunOptions.session` (D-027) |
-| `RunConfig.session_input_callback`, `SessionSettings.limit` | S | Checked against Python (D-027) |
+| `RunConfig.session_input_callback`, `SessionSettings.limit` | S | `options.session_input_callback`, `options.session_settings`; checked against Python (D-027) |
 | `SqliteSession` (feature `sqlite`) | S | Python-compatible schema; files interchangeable (D-038) |
 | `FileSession` (feature `sessions`) | S | Rust-only: JSONL, locked across processes; passes the shared `Session` contract (X-017) |
 | `RedisSession` (feature `redis`) | S | Rust-only: a list, `replace_items` in one MULTI, optional TTL; same contract (X-017) |
@@ -238,7 +242,7 @@ dictionaries are merged (`model_settings.py:273`).
 | `trace_include_sensitive_data` | S | Maps to `ModelTracing::EnabledWithoutData` |
 | Processor start events | S | `InMemoryProcessor::started_spans` / `started_traces` |
 | `flush_traces` | S | Calls `TracingProcessor::force_flush` |
-| `task_span` / `turn_span`, `RunConfig.tracing` (`TracingConfig`) | S | Span tree checked against Python (D-037); no `api_key` (cloud export is out of scope) |
+| `task_span` / `turn_span`, `RunConfig.tracing` | S | Span tree checked against Python (D-037); no `api_key` (cloud export is out of scope) |
 | `Span.started_at` / `ended_at` / `SpanError` | S | Set on drop; a failing tool and an exhausted turn budget record an error |
 | speech / transcription spans | N | |
 | OpenAI cloud export | N | D-004, not planned |

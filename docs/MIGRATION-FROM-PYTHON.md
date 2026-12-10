@@ -22,8 +22,9 @@ The full support matrix is [COMPAT.md](./COMPAT.md); the reasoning behind each d
 | `input_guardrails` / `output_guardrails` | `input_guardrail(name, fn)` / `output_guardrail(name, fn)`, returning a `GuardrailFunctionOutput` (`Verdict`: pass, fail, transform) |
 | `RunHooks` / `AgentHooks` subclasses | `impl RunHooks` / `impl AgentHooks` (every method has a no-op default) |
 | `SQLiteSession` | `SqliteSession` (feature `sqlite`; **the same database file works in both SDKs**, D-038) |
-| `RunConfig(...)` / `RunOptions(...)` | `RunConfig::default()` plus grouped fields or chain methods, see [RunConfig groups](#runconfig-groups). `RunConfig` is `#[non_exhaustive]`, so a struct literal does not compile outside the crate |
+| `RunConfig(...)` / `RunOptions(...)` | `RunOptions::default()` plus fields or chain methods, see [RunConfig groups](#runconfig-groups). `RunOptions` is `#[non_exhaustive]`, so a struct literal does not compile outside the crate |
 | `ModelSettings(...)` | `ModelSettings { .. }` (22 fields; 3 OpenAI-only ones are not ported, D-017) |
+| `settings.resolve(override)` | `model_settings::merge(&settings, override)` — a free function named `merge`, not a method (X-037) |
 | `Runner.run(agent, state)` after HITL | `Runner::run_state(&agent, state, opts)` |
 | `ScriptedModel` / `ModelStep` | `ScriptedModel` / `ModelStep` in `opai_agents::testing` |
 
@@ -90,35 +91,47 @@ Not a migration aid, but worth knowing before you decide it is a downgrade:
 
 ## RunConfig groups
 
-Python's `RunConfig` is one flat dataclass; here its fields are grouped by topic. Each group is a
-`#[non_exhaustive]` struct with chain methods, and `RunConfig` has `with_model` / `with_tracing` /
-`with_session` / `with_handoff` / `with_tools`. In practice you rarely touch `RunConfig` at all:
-`RunOptions` chains the common ones (`model`, `temperature`, `max_turns`, `reasoning`, `session`,
-`hooks`, `workflow_name`, `context`, `with`) and hands you a closure for each group
-(`.tracing(..)`, `.tools(..)`, `.session_opts(..)`, `.config(..)`).
+Python's `RunConfig` is one flat dataclass passed as a keyword argument to `Runner.run`. Rust has no
+keyword arguments, so its fields live directly on `RunOptions` -- there is no separate `RunConfig`
+type to reach through. Model selection (`model_ref`), the provider that resolves a name
+(`model_provider`), the settings overlay (`model_settings`), the per-call input filter
+(`model_input_filter`), the session input callback (`session_input_callback`) and the session read
+settings (`session_settings`) are each their own field on `RunOptions`, not a group -- grouping them
+invited `*group = SomeType::new().edit(..)` to silently drop whatever an earlier chain call had set
+on a different field of the same group (X-038), and the edit closures of the groups that were tried
+(`.model_opts(..)`, `.session_policy(..)`) had no real callers (X-040). The remaining topics
+(`tracing`, `handoff`, `tools`) are genuine clusters and stay grouped: each is its own
+plain struct (all fields public). Replace a whole group with its chain method
+(`.tracing(TracingOptions { .. })`, `.handoff(..)`, `.tools(..)`) or assign fields directly
+(`options.tracing.workflow_name = Some(..)`). `RunOptions` also chains the common ones directly
+(`model`, `provider`, `model_settings`, `model_input_filter`, `session_input_callback`,
+`session_settings`, `max_turns`, `session`, `hooks`, `insert_context`).
 
 | Python `RunConfig` field | Rust |
 | --- | --- |
-| `model` | `config.model.model_ref` (chain: `ModelOptions::model(..)`) |
-| `model_provider` | `config.model.provider` |
-| `model_settings` | `config.model.settings` |
-| `reasoning_item_id_policy` | `config.model.reasoning_item_id_policy` |
-| `call_model_input_filter` | `config.model.input_filter` (chain: `ModelOptions::input_filter(..)`) |
-| `tracing_disabled` | `config.tracing.disabled` |
-| `workflow_name`, `trace_id`, `group_id` | `config.tracing.workflow_name`, `.trace_id`, `.group_id` |
-| `trace_metadata` | `config.tracing.metadata` |
-| `trace_include_sensitive_data` | `config.tracing.include_sensitive_data` |
-| `tracing` | `config.tracing.config` |
-| `session_input_callback`, `session_settings` | `config.session.input_callback`, `.settings` |
-| `nest_handoff_history`, `handoff_history_mapper`, `handoff_input_filter` | `config.handoff.nest_history`, `.history_mapper`, `.input_filter` |
-| `tool_not_found_behavior`, `tool_execution`, `tool_name_collision_policy` | `config.tools.not_found_behavior`, `.execution`, `.name_collision_policy` |
-| `tool_error_formatter`, `output_guardrail_blocked_message` | `config.tools.error_formatter`, `.guardrail_blocked_message` |
-| `input_guardrails`, `output_guardrails` | `config.input_guardrails`, `config.output_guardrails` |
+| `model` | `options.model_ref` (chain: `.model(..)`) |
+| `model_provider` | `options.model_provider` (chain: `.model_provider(..)`) |
+| `model_settings` | `options.model_settings` (chain: `.model_settings(..)` replaces; set individual fields via `ModelSettings { field: Some(..), ..Default::default() }`) |
+| `reasoning_item_id_policy` | `options.keep_reasoning_id: bool` (default `true`; assign the field directly, there is no chain method) -- a plain bool, not an enum: it governs history encoding (does a reasoning item keep its id when a run's items become the next model input), independent of model selection or session use, and there is no third state |
+| `call_model_input_filter` | `options.model_input_filter` (chain: `.model_input_filter(..)`, which takes an already-built `CallModelInputFilter` -- build one with `context::input_filter(..)` or `reducer_filter(..)`, mirroring `HandoffOptions::input_filter`) -- named with the `model_` prefix to tell it apart from `HandoffOptions.input_filter`, a one-shot rewrite at handoff time, not a per-call one |
+| `tracing_disabled` | `options.tracing.disabled: Option<bool>` -- `None` (the default) inherits the `Runtime`'s own switch, `Some(_)` overrides it for this run |
+| `workflow_name`, `trace_id`, `group_id` | `options.tracing.workflow_name`, `.trace_id`, `.group_id` |
+| `trace_metadata` | `options.tracing.metadata` |
+| `trace_include_sensitive_data` | `options.tracing.include_sensitive_data` |
+| `tracing` | `options.tracing.include_task_and_turn_spans` |
+| `session_input_callback`, `session_settings` | `options.session_input_callback`, `options.session_settings` (not `options.session`, which is the session object itself). Both are plain fields, assigned directly. Both only take effect when `options.session` is set |
+| `nest_handoff_history`, `handoff_history_mapper`, `handoff_input_filter` | `options.handoff.nest_history`, `.history_mapper`, `.input_filter` |
+| `tool_not_found_behavior`, `tool_execution`, `tool_name_collision_policy` | `options.tools.not_found_behavior`, `.max_concurrency` (Python's `tool_execution` has one field; the wrapper is gone, X-042), `.name_collision_policy` |
+| `tool_error_formatter`, `output_guardrail_blocked_message` | `options.tools.error_formatter`, `.guardrail_blocked_message` |
+| `input_guardrails`, `output_guardrails` | `options.input_guardrails`, `options.output_guardrails` |
+| `context=` | `options.insert_context(value)` -- inserts into `options.extensions`, one typed value each (it also absorbed the former `context(..)`, which was a forward to the same insert) |
 
 ```rust
-let options = RunOptions::new()
-    .with(tenant)
-    .temperature(0.2)
-    .workflow_name("support")
+let mut options = RunOptions::new()
+    .insert_context(tenant)
+    .model_settings(opai_agents::ModelSettings { temperature: Some(0.2), ..Default::default() })
     .tools(|t| *t = t.clone().not_found_behavior(ToolNotFoundBehavior::ReturnErrorToModel));
+// Fields whose setter was removed are plain assignments.
+options.max_turns = Some(6);
+options.keep_reasoning_id = false;
 ```
