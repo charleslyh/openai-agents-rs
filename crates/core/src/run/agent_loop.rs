@@ -18,7 +18,7 @@ use crate::stream_events::StreamEvent;
 use crate::tool::Tool;
 use crate::tool_guardrails::{ToolInputGuardrailResult, ToolOutputGuardrailResult};
 
-use super::config::RunOptions;
+use super::options::RunOptions;
 use super::session_writer::SessionWriter;
 use super::turn::validate_run_options;
 use super::turn_loop::{LoopInit, TurnLoop};
@@ -113,7 +113,7 @@ pub(crate) async fn run_loop(
 
 /// Run the loop with the run's tracing switch in scope.
 ///
-/// Spans created anywhere inside the run must respect `RunConfig.tracing_disabled`, not just
+/// Spans created anywhere inside the run must respect `RunOptions.tracing.disabled`, not just
 /// the global switch (Python: `RunConfig.tracing_disabled` short-circuits the whole trace).
 async fn run_loop_body(
     starting_agent: Arc<Agent>,
@@ -122,20 +122,20 @@ async fn run_loop_body(
     events: Option<EventTx>,
     snapshot: Option<Arc<Mutex<StreamingSnapshot>>>,
 ) -> Result<RunResult, AgentsError> {
-    let run_tracing_disabled = options.run_config.tracing.disabled;
+    let run_tracing_disabled = options.tracing.disabled_override();
     let runtime = options.runtime.clone();
     let session = options.session.clone();
-    let reasoning_policy = options.run_config.model.reasoning_item_id_policy;
+    let keep_reasoning_id = options.keep_reasoning_id;
     // Python (`prepare_input_with_session`): stored history comes before the new input.
     let mut writer = session
         .clone()
-        .map(|s| SessionWriter::new(s, reasoning_policy));
+        .map(|s| SessionWriter::new(s, keep_reasoning_id));
     let start = match (start, &session) {
         (LoopStart::Fresh { input, .. }, Some(session)) => {
             let (prepared, to_save) = prepare_input_with_session(
                 session.as_ref(),
-                options.run_config.session.settings,
-                options.run_config.session.input_callback.as_ref(),
+                options.session_settings,
+                options.session_input_callback.as_ref(),
                 ItemHelpers::input_to_new_input_list(&input),
             )
             .await?;
@@ -190,7 +190,7 @@ async fn run_loop_body(
         result.tool_input_guardrail_results = std::mem::take(&mut log.input);
         result.tool_output_guardrail_results = std::mem::take(&mut log.output);
     }
-    result.reasoning_item_id_policy = reasoning_policy;
+    result.keep_reasoning_id = keep_reasoning_id;
     if let Some(writer) = writer.as_mut() {
         if result.interruptions.is_empty() {
             // The run's trace has ended by now, so work a session does here (a compaction
@@ -279,19 +279,18 @@ async fn run_loop_inner(
     // turn, not from inside the call. Reported like the other option errors, before any work.
     validate_tool_requirements(&starting_agent, options.run_context().extensions())?;
     let workflow = options
-        .run_config
         .tracing
         .workflow_name
         .clone()
-        .unwrap_or_else(|| super::config::DEFAULT_WORKFLOW_NAME.into());
+        .unwrap_or_else(|| super::options::DEFAULT_WORKFLOW_NAME.into());
 
     // Python: `trace(workflow_name, trace_id=..., group_id=..., metadata=...)`. A disabled run
     // still builds the guard, but it is inactive so no events reach the processors.
     let _root = crate::tracing::trace_with_config(
         &workflow,
-        options.run_config.tracing.trace_id.clone(),
-        options.run_config.tracing.group_id.clone(),
-        options.run_config.tracing.metadata.clone(),
+        options.tracing.trace_id.clone(),
+        options.tracing.group_id.clone(),
+        options.tracing.metadata.clone(),
     );
 
     TurnLoop::new(LoopInit {

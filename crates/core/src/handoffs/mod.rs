@@ -84,7 +84,7 @@ pub struct Handoff {
     pub input_json_schema: Option<Value>,
     /// Whether the handoff is offered to the model (Python: `Handoff.is_enabled`).
     pub is_enabled: ToolEnabled,
-    /// Per-handoff override of `RunConfig.nest_handoff_history`
+    /// Per-handoff override of `RunOptions.handoff.nest_history`
     /// (Python: `Handoff.nest_handoff_history`).
     pub nest_handoff_history: Option<bool>,
     /// The target is looked up by name when the handoff runs instead of being owned by this
@@ -114,7 +114,7 @@ impl Handoff {
         self
     }
 
-    /// Override `RunConfig.nest_handoff_history` for this handoff only.
+    /// Override `RunOptions.handoff.nest_history` for this handoff only.
     pub fn nest_handoff_history(mut self, nest: bool) -> Self {
         self.nest_handoff_history = Some(nest);
         self

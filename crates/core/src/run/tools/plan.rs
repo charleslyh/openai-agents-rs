@@ -14,8 +14,9 @@ use crate::run_context::RunContextWrapper;
 use crate::run_state::{ResolutionStore, ToolResolution};
 use crate::tool::{FunctionTool, DEFAULT_APPROVAL_REJECTION_MESSAGE};
 
-use crate::run::config::{
-    RunConfig, ToolErrorFormatterArgs, ToolErrorKind, ToolNameCollisionPolicy, ToolNotFoundBehavior,
+use crate::run::options::{
+    RunOptions, ToolErrorFormatterArgs, ToolErrorKind, ToolNameCollisionPolicy,
+    ToolNotFoundBehavior,
 };
 
 use super::output::existing_tool_output;
@@ -156,16 +157,16 @@ pub(crate) struct ToolPlan {
     pub(crate) already_done: Vec<(FunctionTool, Value, String)>,
 }
 
-/// Run `RunConfig.tool_error_formatter`; `None` keeps `default_message`.
+/// Run `RunOptions.tools.error_formatter`; `None` keeps `default_message`.
 pub(crate) async fn format_tool_error(
-    run_config: &RunConfig,
+    options: &RunOptions,
     context: &RunContextWrapper,
     kind: ToolErrorKind,
     tool_name: &str,
     call_id: &str,
     default_message: String,
 ) -> String {
-    let Some(formatter) = &run_config.tools.error_formatter else {
+    let Some(formatter) = &options.tools.error_formatter else {
         return default_message;
     };
     formatter(ToolErrorFormatterArgs {
@@ -185,7 +186,7 @@ pub(crate) async fn plan_tool_calls(
     function_calls: &[ResponseOutputItem],
     resolutions: &ResolutionStore,
     generated_items: &[RunItem],
-    run_config: &RunConfig,
+    options: &RunOptions,
     context: &RunContextWrapper,
 ) -> Result<ToolPlan, AgentsError> {
     let mut plan = ToolPlan {
@@ -210,7 +211,7 @@ pub(crate) async fn plan_tool_calls(
         let Some(tool) = found else {
             // Python: `ModelBehaviorError("Tool X not found in agent Y")`, unless the run asks
             // for the error to be returned to the model.
-            if run_config.tools.not_found_behavior != ToolNotFoundBehavior::ReturnErrorToModel {
+            if options.tools.not_found_behavior != ToolNotFoundBehavior::ReturnErrorToModel {
                 return Err(ModelError::Behavior(format!(
                     "Tool {name} not found in agent {}",
                     agent.name
@@ -220,7 +221,7 @@ pub(crate) async fn plan_tool_calls(
             // The placeholder keeps the tool name out of `StopAtTools` matching.
             let placeholder = FunctionTool::constant(TOOL_NOT_FOUND_PLACEHOLDER, "", "");
             let message = format_tool_error(
-                run_config,
+                options,
                 context,
                 ToolErrorKind::ToolNotFound,
                 &name,
@@ -248,7 +249,7 @@ pub(crate) async fn plan_tool_calls(
                 // equal to it is treated as the default.
                 let message = if message == DEFAULT_APPROVAL_REJECTION_MESSAGE {
                     format_tool_error(
-                        run_config,
+                        options,
                         context,
                         ToolErrorKind::ApprovalRejected,
                         &name,

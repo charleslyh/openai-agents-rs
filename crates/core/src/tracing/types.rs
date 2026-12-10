@@ -4,23 +4,6 @@ use std::time::SystemTime;
 
 use serde_json::Value;
 
-/// Per-run tracing settings (Python: `RunConfig.tracing` / `TracingConfig`).
-#[derive(Debug, Clone, Default)]
-pub struct TracingConfig {
-    /// Whether the runner wraps the run in a task span and each turn in a turn span
-    /// (Python: `include_task_and_turn_spans`; `None` means true).
-    pub include_task_and_turn_spans: Option<bool>,
-}
-
-impl TracingConfig {
-    /// Whether task and turn spans are created (Python: `include_task_and_turn_spans(config)`).
-    pub fn includes_task_and_turn_spans(config: Option<&TracingConfig>) -> bool {
-        config
-            .and_then(|c| c.include_task_and_turn_spans)
-            .unwrap_or(true)
-    }
-}
-
 /// A workflow-level trace (Python: `Trace`).
 #[derive(Debug, Clone)]
 pub struct Trace {

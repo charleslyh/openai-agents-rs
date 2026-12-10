@@ -19,7 +19,7 @@ pub struct ModelInputData {
     pub instructions: Option<String>,
 }
 
-/// Payload given to [`ModelOptions::input_filter`](crate::run::ModelOptions::input_filter)
+/// Payload given to [`RunOptions::model_input_filter`](crate::run::RunOptions::model_input_filter)
 /// (Python: `CallModelData`).
 #[derive(Clone)]
 pub struct CallModelData {

@@ -71,7 +71,6 @@ pub use handoffs::{
     reset_conversation_history_wrappers, set_conversation_history_wrappers, Handoff,
     HandoffHistoryMapper, HandoffInputData, HandoffInputFilter, OnHandoff,
 };
-pub use items::ReasoningItemIdPolicy;
 pub use items::{
     ContentPart, FileSource, HandoffCallItem, HandoffOutputItem, InputLike, ItemHelpers,
     MessageOutputItem, ModelResponse, ReasoningItem, ResponseInputItem, ResponseOutputItem,
@@ -121,12 +120,11 @@ pub use retry::{
 pub use run::{default_provider, set_default_model_provider_factory};
 pub use run::{
     default_trace_include_sensitive_data, AgentToolStreamEvent, AgentToolStreamHandler,
-    AsToolConfig, HandoffOptions, ModelOptions, OutputGuardrailBlockedMessage,
-    OutputGuardrailBlockedMessageArgs, RunConfig, RunErrorData, RunErrorHandler,
-    RunErrorHandlerInput, RunErrorHandlerResult, RunErrorHandlers, RunHandledError, RunOptions,
-    Runner, SessionOptions, ToolErrorFormatter, ToolErrorFormatterArgs, ToolErrorKind,
-    ToolExecutionConfig, ToolNameCollisionPolicy, ToolNotFoundBehavior, ToolOptions,
-    TracingOptions, DEFAULT_MAX_TURNS, OUTPUT_GUARDRAIL_BLOCKED_TOOL_OUTPUT,
+    AsToolConfig, HandoffOptions, OutputGuardrailBlockedMessage, OutputGuardrailBlockedMessageArgs,
+    RunErrorData, RunErrorHandler, RunErrorHandlerInput, RunErrorHandlerResult, RunErrorHandlers,
+    RunHandledError, RunOptions, Runner, ToolErrorFormatter, ToolErrorFormatterArgs, ToolErrorKind,
+    ToolNameCollisionPolicy, ToolNotFoundBehavior, ToolOptions, TracingOptions, DEFAULT_MAX_TURNS,
+    OUTPUT_GUARDRAIL_BLOCKED_TOOL_OUTPUT,
 };
 pub use run_context::{ContextValue, RunContextWrapper};
 pub use run_state::{
@@ -156,7 +154,7 @@ pub use tool_guardrails::{
     ToolOutputGuardrailResult,
 };
 pub use tool_interceptor::{NextTool, ToolInterceptor};
-pub use tracing::TracingConfig;
+
 pub use usage::{InputTokensDetails, OutputTokensDetails, RequestUsage, Usage};
 
 /// Crate version.

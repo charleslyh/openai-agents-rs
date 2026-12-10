@@ -24,7 +24,6 @@ impl InputGuardrails {
         resuming: bool,
     ) -> Self {
         let (parallel, blocking): (Vec<InputGuardrail>, Vec<InputGuardrail>) = options
-            .run_config
             .input_guardrails
             .iter()
             .chain(agent.all_input_guardrails())
@@ -106,8 +105,8 @@ impl TurnLoop<'_> {
         if let Some(parallel) = self.guardrails.parallel.take().filter(|g| !g.is_empty()) {
             // `tokio::spawn` does not inherit task-locals, so the run's tracing switch is
             // re-established inside the task; otherwise spans opened by a guardrail escape
-            // `RunConfig.tracing_disabled`.
-            let disabled = self.options.run_config.tracing.disabled;
+            // `RunOptions.tracing.disabled`.
+            let disabled = self.options.tracing.disabled_override();
             let fut = self.guardrails.runner(parallel, &self.context);
             self.guardrails.pending = Some(AbortOnDrop(tokio::spawn(
                 crate::tracing::with_run_tracing_disabled(disabled, fut),

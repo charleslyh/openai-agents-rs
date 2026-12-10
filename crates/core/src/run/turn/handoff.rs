@@ -17,7 +17,7 @@ use crate::stream_events::{RunItemStreamName, StreamEvent};
 use crate::tool::FunctionTool;
 
 use crate::run::agent_loop::{emit, EventTx};
-use crate::run::config::RunOptions;
+use crate::run::options::RunOptions;
 use crate::run::resolve::collect_agents;
 use crate::run::tools::{push_tool_output, value_to_tool_string, MULTIPLE_HANDOFFS_MESSAGE};
 use crate::tracing::handoff_span;
@@ -64,7 +64,7 @@ pub(crate) async fn perform_handoff(
     for item in &response.output {
         current_input_items.push(crate::items::apply_reasoning_item_id_policy(
             item,
-            options.run_config.model.reasoning_item_id_policy,
+            options.keep_reasoning_id,
         ));
     }
     for (_tool, output, call_id) in tool_results {
@@ -149,20 +149,20 @@ pub(crate) async fn perform_handoff(
         ah.on_handoff(context.clone(), agent, &source_agent).await;
     }
 
-    // Python: the handoff's own filter wins over `RunConfig.handoff_input_filter`.
+    // Python: the handoff's own filter wins over `RunOptions.handoff.input_filter`.
     let input_filter = h
         .input_filter
         .clone()
-        .or_else(|| options.run_config.handoff.input_filter.clone());
+        .or_else(|| options.handoff.input_filter.clone());
     let server_managed =
         options.previous_response_id.is_some() || options.conversation_id.is_some();
     let mut should_nest = h
         .nest_handoff_history
-        .unwrap_or(options.run_config.handoff.nest_history);
+        .unwrap_or(options.handoff.nest_history);
     if input_filter.is_some() && server_managed {
         return Err(UserError::new(
             "Server-managed conversations do not support handoff input filters. \
-             Remove Handoff.input_filter or RunConfig.handoff_input_filter, \
+             Remove Handoff.input_filter or RunOptions.handoff.input_filter, \
              or disable conversation_id and previous_response_id.",
         )
         .into());
@@ -187,7 +187,7 @@ pub(crate) async fn perform_handoff(
         // Python: an explicit filter replaces automatic nesting.
         let next = match input_filter {
             Some(filter) => filter(data).await?,
-            None => nest_handoff_history(data, options.run_config.handoff.history_mapper.as_ref()),
+            None => nest_handoff_history(data, options.handoff.history_mapper.as_ref()),
         };
         *current_input_items = next
             .input_history

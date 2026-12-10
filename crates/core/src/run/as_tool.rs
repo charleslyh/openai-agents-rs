@@ -14,7 +14,7 @@ use crate::stream_events::StreamEvent;
 use crate::tool::{FunctionTool, ToolOutput};
 
 use super::agent_loop::{take_nested_resume_state, LoopStart};
-use super::config::RunOptions;
+use super::options::RunOptions;
 
 /// One event of a nested agent run, handed to [`AsToolConfig::on_stream`]
 /// (Python: `AgentToolStreamEvent`).
@@ -255,11 +255,11 @@ fn nested_run_options(
         opts.max_turns = Some(mt);
     }
     match policy {
-        // The outer extensions already include `RunOptions::context`; `opts.context` stays
-        // `None` so the same value is not inserted twice.
+        // The outer extensions already include whatever `RunOptions::context`/`::with` set on
+        // the parent run, under its own type -- nothing further to insert.
         ContextPolicy::Inherit => opts.extensions = ctx.run_context.extensions().clone(),
         ContextPolicy::Isolated => {}
-        ContextPolicy::Explicit(value) => opts.context = Some(Arc::clone(value)),
+        ContextPolicy::Explicit(value) => opts.extensions.insert_shared(Arc::clone(value)),
     }
     opts
 }

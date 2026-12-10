@@ -43,7 +43,7 @@ impl TurnLoop<'_> {
         };
         // Python (`maybe_filter_model_input`): the filter runs before the LLM hooks and only
         // affects this call.
-        let data = match &self.options.run_config.model.input_filter {
+        let data = match &self.options.model_input_filter {
             Some(filter) => {
                 filter(CallModelData {
                     model_data: data,
@@ -106,7 +106,7 @@ impl TurnLoop<'_> {
         // `ModelTracing.ENABLED_WITHOUT_DATA`, so adapters drop payloads.
         let tracing_mode = if crate::tracing::tracing_disabled() {
             ModelTracing::Disabled
-        } else if self.options.run_config.tracing.include_sensitive_data {
+        } else if self.options.tracing.include_sensitive_data {
             ModelTracing::Enabled
         } else {
             ModelTracing::EnabledWithoutData

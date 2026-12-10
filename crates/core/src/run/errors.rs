@@ -7,8 +7,10 @@ use serde_json::{json, Value};
 
 use crate::agent::Agent;
 use crate::error::{AgentsError, MaxTurnsExceeded, ModelError, ModelRefusalError, UserError};
-use crate::items::{apply_reasoning_item_id_policy, ReasoningItemIdPolicy};
-use crate::items::{InputLike, ItemHelpers, MessageOutputItem, ModelResponse, RunItem};
+use crate::items::{
+    apply_reasoning_item_id_policy, InputLike, ItemHelpers, MessageOutputItem, ModelResponse,
+    RunItem,
+};
 use crate::model::wire_events::FAKE_RESPONSES_ID;
 use crate::run_context::RunContextWrapper;
 
@@ -191,12 +193,12 @@ pub(crate) fn build_run_error_data(
     items: &[RunItem],
     raw_responses: &[ModelResponse],
     agent: &Arc<Agent>,
-    policy: Option<ReasoningItemIdPolicy>,
+    keep_reasoning_id: bool,
 ) -> RunErrorData {
     let output: Vec<Value> = items
         .iter()
         .filter(|i| i.is_model_input())
-        .map(|i| apply_reasoning_item_id_policy(i.raw_item(), policy))
+        .map(|i| apply_reasoning_item_id_policy(i.raw_item(), keep_reasoning_id))
         .collect();
     let mut history = ItemHelpers::input_to_new_input_list(input);
     history.extend(output.iter().cloned());

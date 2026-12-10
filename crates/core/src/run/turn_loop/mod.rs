@@ -25,12 +25,12 @@ use crate::result::{InterruptSnapshot, OutputOrigin, RunResult, StreamingSnapsho
 use crate::run_context::RunContextWrapper;
 use crate::run_state::{ResolutionStore, RunState};
 use crate::stream_events::StreamEvent;
-use crate::tracing::{agent_span, generation_span, task_span, turn_span, SpanGuard, TracingConfig};
+use crate::tracing::{agent_span, generation_span, task_span, turn_span, SpanGuard};
 use crate::usage::Usage;
 
 use super::agent_loop::{emit, AbortOnDrop, EventTx, LoopStart, SharedToolGuardrailLog};
-use super::config::RunOptions;
 use super::finalize::{finalize_run, finished_result, interrupted_result, FinalizeEnv, RunRecord};
+use super::options::RunOptions;
 use super::resolve::{
     agent_graph_fingerprint, collect_agents, resolve_agent_by_name, resolve_model,
 };
@@ -204,8 +204,7 @@ impl<'a> TurnLoop<'a> {
         } = init;
         // Python: the run is wrapped in a task span; each agent gets an agent span (replaced on
         // handoff) and each turn a turn span, unless `tracing.include_task_and_turn_spans` is off.
-        let use_task_and_turn_spans =
-            TracingConfig::includes_task_and_turn_spans(options.run_config.tracing.config.as_ref());
+        let use_task_and_turn_spans = options.tracing.includes_task_and_turn_spans();
         let task_guard = use_task_and_turn_spans.then(|| task_span(&workflow));
 
         let starting = Arc::clone(&starting_agent);
@@ -310,7 +309,7 @@ impl<'a> TurnLoop<'a> {
             &self.context,
         )
         .await?;
-        let resolved = resolve_model(&self.current_agent, &self.options.run_config).await?;
+        let resolved = resolve_model(&self.current_agent, &self.options).await?;
         resolved.apply_to(&mut setup.model_settings);
         let model = resolved.model;
         let (response, resolutions, from_resume) = match self.resume_pending.take() {
@@ -453,7 +452,7 @@ impl<'a> TurnLoop<'a> {
                     self.current_input_items
                         .push(apply_reasoning_item_id_policy(
                             item,
-                            self.options.run_config.model.reasoning_item_id_policy,
+                            self.options.keep_reasoning_id,
                         ));
                 }
                 Ok(None)
@@ -481,7 +480,7 @@ impl<'a> TurnLoop<'a> {
             &tool_calls,
             resolutions,
             &self.generated_items,
-            &self.options.run_config,
+            &self.options,
             &self.context,
         )
         .await?;
@@ -579,7 +578,7 @@ impl<'a> TurnLoop<'a> {
             &self.events,
             &mut self.generated_items,
             &mut self.current_input_items,
-            self.options.run_config.model.reasoning_item_id_policy,
+            self.options.keep_reasoning_id,
         )
         .await;
         Ok(None)
@@ -601,10 +600,10 @@ impl<'a> TurnLoop<'a> {
             FinalizeEnv {
                 context: &self.context,
                 hooks: self.options.hooks.as_ref(),
-                extra_output_guardrails: &self.options.run_config.output_guardrails,
+                extra_output_guardrails: &self.options.output_guardrails,
                 input_guardrail_results,
                 tool_origin: matches!(origin, OutputOrigin::ToolResults { .. })
-                    .then_some(&self.options.run_config),
+                    .then_some(&self.options),
                 origin,
                 session_writer: self.session_writer.as_deref_mut(),
             },

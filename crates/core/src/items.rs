@@ -459,83 +459,6 @@ pub fn extract_message_text(item: &Value) -> Option<String> {
     }
 }
 
-#[cfg(test)]
-mod multimodal_tests {
-    use super::*;
-
-    #[test]
-    fn a_text_part_is_input_text() {
-        let message = ItemHelpers::user_message([ContentPart::text("hi")]);
-        assert_eq!(
-            message,
-            json!({"role": "user", "content": [{"type": "input_text", "text": "hi"}]})
-        );
-    }
-
-    #[test]
-    fn an_image_url_has_no_detail_field_unless_set() {
-        let bare = ContentPart::image_url("https://x/y.png").into_json();
-        assert_eq!(
-            bare,
-            json!({"type": "input_image", "image_url": "https://x/y.png"})
-        );
-
-        let detailed = ContentPart::image_url("https://x/y.png")
-            .detail("high")
-            .into_json();
-        assert_eq!(
-            detailed,
-            json!({"type": "input_image", "image_url": "https://x/y.png", "detail": "high"})
-        );
-    }
-
-    #[test]
-    fn audio_carries_data_and_format() {
-        let part = ContentPart::audio("YWJj", "wav").into_json();
-        assert_eq!(
-            part,
-            json!({"type": "input_audio", "input_audio": {"data": "YWJj", "format": "wav"}})
-        );
-    }
-
-    #[test]
-    fn a_file_is_addressed_by_data_or_by_id_with_an_optional_name() {
-        let by_data = ContentPart::file_data("YWJj")
-            .filename("notes.txt")
-            .into_json();
-        assert_eq!(
-            by_data,
-            json!({"type": "input_file", "file_data": "YWJj", "filename": "notes.txt"})
-        );
-
-        let by_id = ContentPart::file_id("file_123").into_json();
-        assert_eq!(by_id, json!({"type": "input_file", "file_id": "file_123"}));
-    }
-
-    #[test]
-    fn a_user_message_mixes_several_parts_in_order() {
-        let message = ItemHelpers::user_message([
-            ContentPart::text("What is in this image?"),
-            ContentPart::image_url("https://example.com/cat.png"),
-        ]);
-        assert_eq!(message["role"], "user");
-        let content = message["content"].as_array().expect("content array");
-        assert_eq!(content.len(), 2);
-        assert_eq!(content[0]["type"], "input_text");
-        assert_eq!(content[1]["type"], "input_image");
-    }
-
-    #[test]
-    fn one_item_is_a_one_item_input_list() {
-        let message = ItemHelpers::user_message([ContentPart::text("hi")]);
-        let input: InputLike = message.clone().into();
-        match input {
-            InputLike::Items(items) => assert_eq!(items, vec![message]),
-            InputLike::Text(text) => panic!("expected items, got text {text:?}"),
-        }
-    }
-}
-
 /// Concatenated refusal text of a message item, if it has any
 /// (Python: `ItemHelpers.extract_refusal`).
 pub fn extract_message_refusal(item: &Value) -> Option<String> {
@@ -618,27 +541,15 @@ pub fn required_function_call_parts(item: &Value) -> Result<(String, String, Str
     Ok((name.to_string(), arguments, call_id.to_string()))
 }
 
-/// Whether reasoning item ids are kept when run items become model input
-/// (Python: `ReasoningItemIdPolicy`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum ReasoningItemIdPolicy {
-    /// Keep the ids as the provider returned them (default).
-    #[default]
-    Preserve,
-    /// Strip the `id` of reasoning items from input the runner builds.
-    Omit,
-}
-
-/// Convert an output item to input, applying `policy` (Python: `run_item_to_input_item`).
-///
-/// Only `reasoning` items change: their `id` is removed under [`ReasoningItemIdPolicy::Omit`].
+/// Convert an output item to input, stripping a `reasoning` item's `id` unless `keep` is true
+/// (Python: `run_item_to_input_item`; `ReasoningItemIdPolicy::Preserve`/`Omit` folded into a
+/// `bool` — there is no third state and nothing to inherit a default from, unlike
+/// `TracingOptions.disabled`, so an `Option` wrapper added nothing here).
 pub(crate) fn apply_reasoning_item_id_policy(
     item: &serde_json::Value,
-    policy: Option<ReasoningItemIdPolicy>,
+    keep: bool,
 ) -> serde_json::Value {
-    if policy != Some(ReasoningItemIdPolicy::Omit)
-        || item.get("type").and_then(serde_json::Value::as_str) != Some("reasoning")
-    {
+    if keep || item.get("type").and_then(serde_json::Value::as_str) != Some("reasoning") {
         return item.clone();
     }
     let mut item = item.clone();
@@ -646,4 +557,81 @@ pub(crate) fn apply_reasoning_item_id_policy(
         map.remove("id");
     }
     item
+}
+
+#[cfg(test)]
+mod multimodal_tests {
+    use super::*;
+
+    #[test]
+    fn a_text_part_is_input_text() {
+        let message = ItemHelpers::user_message([ContentPart::text("hi")]);
+        assert_eq!(
+            message,
+            json!({"role": "user", "content": [{"type": "input_text", "text": "hi"}]})
+        );
+    }
+
+    #[test]
+    fn an_image_url_has_no_detail_field_unless_set() {
+        let bare = ContentPart::image_url("https://x/y.png").into_json();
+        assert_eq!(
+            bare,
+            json!({"type": "input_image", "image_url": "https://x/y.png"})
+        );
+
+        let detailed = ContentPart::image_url("https://x/y.png")
+            .detail("high")
+            .into_json();
+        assert_eq!(
+            detailed,
+            json!({"type": "input_image", "image_url": "https://x/y.png", "detail": "high"})
+        );
+    }
+
+    #[test]
+    fn audio_carries_data_and_format() {
+        let part = ContentPart::audio("YWJj", "wav").into_json();
+        assert_eq!(
+            part,
+            json!({"type": "input_audio", "input_audio": {"data": "YWJj", "format": "wav"}})
+        );
+    }
+
+    #[test]
+    fn a_file_is_addressed_by_data_or_by_id_with_an_optional_name() {
+        let by_data = ContentPart::file_data("YWJj")
+            .filename("notes.txt")
+            .into_json();
+        assert_eq!(
+            by_data,
+            json!({"type": "input_file", "file_data": "YWJj", "filename": "notes.txt"})
+        );
+
+        let by_id = ContentPart::file_id("file_123").into_json();
+        assert_eq!(by_id, json!({"type": "input_file", "file_id": "file_123"}));
+    }
+
+    #[test]
+    fn a_user_message_mixes_several_parts_in_order() {
+        let message = ItemHelpers::user_message([
+            ContentPart::text("What is in this image?"),
+            ContentPart::image_url("https://example.com/cat.png"),
+        ]);
+        assert_eq!(message["role"], "user");
+        let content = message["content"].as_array().expect("content array");
+        assert_eq!(content.len(), 2);
+        assert_eq!(content[0]["type"], "input_text");
+        assert_eq!(content[1]["type"], "input_image");
+    }
+
+    #[test]
+    fn one_item_is_a_one_item_input_list() {
+        let message = ItemHelpers::user_message([ContentPart::text("hi")]);
+        let input: InputLike = message.clone().into();
+        match input {
+            InputLike::Items(items) => assert_eq!(items, vec![message]),
+            InputLike::Text(text) => panic!("expected items, got text {text:?}"),
+        }
+    }
 }

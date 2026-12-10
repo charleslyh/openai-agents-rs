@@ -75,7 +75,7 @@ pub struct RuntimeBuilder {
 }
 
 impl RuntimeBuilder {
-    /// Use `provider` for every model name that has no explicit `RunConfig.model.provider`.
+    /// Use `provider` for every model name that has no explicit `RunOptions.model_provider`.
     #[must_use]
     pub fn provider(mut self, provider: Arc<dyn ModelProvider>) -> Self {
         self.provider = Some(provider);
@@ -183,7 +183,7 @@ impl Runtime {
         RuntimeBuilder::default()
     }
 
-    /// The provider used for names without an explicit `RunConfig.model.provider`.
+    /// The provider used for names without an explicit `RunOptions.model_provider`.
     pub fn provider(&self) -> Arc<dyn ModelProvider> {
         self.inner.provider.provider()
     }
@@ -267,7 +267,7 @@ impl Runtime {
     }
 
     /// [`Runtime::scope`] for a whole run, with the run's own tracing switch
-    /// (`RunConfig.tracing_disabled`). The switch is applied inside the scope so the run inherits
+    /// (`RunOptions.tracing.disabled`). The switch is applied inside the scope so the run inherits
     /// this runtime's tracing state, not the caller's.
     pub(crate) fn run_scope<F: std::future::Future>(
         self,

@@ -16,7 +16,7 @@ use crate::result::{InterruptSnapshot, OutputOrigin, RunResult};
 use crate::run_context::RunContextWrapper;
 use crate::usage::Usage;
 
-use super::config::{resolve_blocked_message, RunConfig};
+use super::options::{resolve_blocked_message, RunOptions};
 use super::session_writer::SessionWriter;
 
 /// What a run has accumulated by the time it ends, whether it finished or paused.
@@ -37,7 +37,7 @@ pub(crate) struct FinalizeEnv<'a> {
     pub(crate) extra_output_guardrails: &'a [OutputGuardrail],
     pub(crate) input_guardrail_results: Vec<InputGuardrailResult>,
     /// Set when the final output came from a tool, so a blocked output is withheld.
-    pub(crate) tool_origin: Option<&'a RunConfig>,
+    pub(crate) tool_origin: Option<&'a RunOptions>,
     /// Where the final output came from, recorded on the result.
     pub(crate) origin: OutputOrigin,
     pub(crate) session_writer: Option<&'a mut SessionWriter>,
@@ -120,9 +120,9 @@ pub(crate) async fn finalize_run(
             // Python (`blocked_output.py`): a final output that came from a tool is withheld, so
             // the error carries a data-free placeholder instead of the tool's output, and so
             // does the session.
-            if let Some(run_config) = tool_origin {
+            if let Some(options) = tool_origin {
                 let placeholder =
-                    resolve_blocked_message(run_config, &result.guardrail_name, agent, context);
+                    resolve_blocked_message(options, &result.guardrail_name, agent, context);
                 if let Some(writer) = session_writer {
                     writer.save_blocked_turn(&new_items, &placeholder).await?;
                 }
@@ -183,7 +183,7 @@ pub(crate) fn finished_result(
         output_guardrail_results: Vec::new(),
         tool_input_guardrail_results: Vec::new(),
         tool_output_guardrail_results: Vec::new(),
-        reasoning_item_id_policy: None,
+        keep_reasoning_id: true,
         cancelled: false,
         output_origin: OutputOrigin::Message,
         rewritten_by: None,
@@ -220,7 +220,7 @@ pub(crate) fn interrupted_result(
         output_guardrail_results: Vec::new(),
         tool_input_guardrail_results: Vec::new(),
         tool_output_guardrail_results: Vec::new(),
-        reasoning_item_id_policy: None,
+        keep_reasoning_id: true,
         cancelled: false,
         output_origin: OutputOrigin::Message,
         rewritten_by: None,

@@ -214,6 +214,62 @@ impl std::fmt::Debug for MountedCapability {
     }
 }
 
+/// One layer of composable agent configuration that does not depend on run context: the agent's
+/// own parts, or one mounted capability's. Implemented once for [`Agent`] and once for
+/// [`CapabilityParts`], so each of these four fields' merge reads a layer through one shared
+/// accessor instead of reaching into `tools`/`input_guardrails`/`output_guardrails`/
+/// `model_settings` by hand. `tools` and both guardrail lists additionally share one traversal
+/// order via [`Agent::layers`] (agent's own first, append semantics); `model_settings` does not,
+/// because its precedence runs the other way (capabilities are the base, the agent's own wins —
+/// see [`Agent::effective_model_settings`]), so it folds `self.capabilities` directly instead.
+///
+/// `instructions` is deliberately not here: unlike these four fields, it is filtered by
+/// per-capability, per-run deferred-load visibility (see [`Agent::capability_instructions`] in
+/// `deferred.rs`), so it cannot share a context-free traversal with them without silently
+/// dropping that filter.
+trait ComposableLayer {
+    fn tools(&self) -> &[FunctionTool];
+    fn input_guardrails(&self) -> &[InputGuardrail];
+    fn output_guardrails(&self) -> &[OutputGuardrail];
+    fn model_settings(&self) -> Option<&ModelSettings>;
+}
+
+impl ComposableLayer for Agent {
+    fn tools(&self) -> &[FunctionTool] {
+        &self.tools
+    }
+
+    fn input_guardrails(&self) -> &[InputGuardrail] {
+        &self.input_guardrails
+    }
+
+    fn output_guardrails(&self) -> &[OutputGuardrail] {
+        &self.output_guardrails
+    }
+
+    fn model_settings(&self) -> Option<&ModelSettings> {
+        Some(&self.model_settings)
+    }
+}
+
+impl ComposableLayer for CapabilityParts {
+    fn tools(&self) -> &[FunctionTool] {
+        &self.tools
+    }
+
+    fn input_guardrails(&self) -> &[InputGuardrail] {
+        &self.input_guardrails
+    }
+
+    fn output_guardrails(&self) -> &[OutputGuardrail] {
+        &self.output_guardrails
+    }
+
+    fn model_settings(&self) -> Option<&ModelSettings> {
+        self.model_settings.as_ref()
+    }
+}
+
 impl Agent {
     /// Mount a [`Capability`]: its parts are merged with the agent's own wherever they are
     /// read (see the [module docs](crate::agent::capability) for the rules). Mounting order is kept.
@@ -229,45 +285,45 @@ impl Agent {
         &self.capabilities
     }
 
+    /// The agent's own layer, then each mounted capability's, in mounting order. Context-free:
+    /// every mounted capability counts, regardless of deferred-load visibility (see
+    /// [`ComposableLayer`]'s doc comment for why `instructions` cannot join this list).
+    fn layers(&self) -> impl Iterator<Item = &dyn ComposableLayer> {
+        std::iter::once(self as &dyn ComposableLayer).chain(
+            self.capabilities
+                .iter()
+                .map(|c| &*c.parts as &dyn ComposableLayer),
+        )
+    }
+
     /// The agent's own tools followed by those of its capabilities.
     pub fn local_tools(&self) -> impl Iterator<Item = &FunctionTool> {
-        self.tools
-            .iter()
-            .chain(self.capabilities.iter().flat_map(|c| c.parts.tools.iter()))
+        self.layers().flat_map(ComposableLayer::tools)
     }
 
     /// The agent's own input guardrails followed by those of its capabilities.
     pub fn all_input_guardrails(&self) -> impl Iterator<Item = &InputGuardrail> {
-        self.input_guardrails.iter().chain(
-            self.capabilities
-                .iter()
-                .flat_map(|c| c.parts.input_guardrails.iter()),
-        )
+        self.layers().flat_map(ComposableLayer::input_guardrails)
     }
 
     /// The agent's own output guardrails followed by those of its capabilities.
     pub fn all_output_guardrails(&self) -> impl Iterator<Item = &OutputGuardrail> {
-        self.output_guardrails.iter().chain(
-            self.capabilities
-                .iter()
-                .flat_map(|c| c.parts.output_guardrails.iter()),
-        )
+        self.layers().flat_map(ComposableLayer::output_guardrails)
     }
 
     /// The capabilities' model settings (in mounting order) overlaid by the agent's own.
-    pub fn effective_model_settings(&self) -> std::borrow::Cow<'_, ModelSettings> {
-        let mut layers = self
+    ///
+    /// Precedence runs the opposite way from `layers()`'s append order (capability settings are
+    /// the base, the agent's own wins), so this folds the capability layers only and resolves the
+    /// agent's own last, rather than reusing `layers()` directly.
+    pub fn effective_model_settings(&self) -> ModelSettings {
+        let base = self
             .capabilities
             .iter()
-            .filter_map(|c| c.parts.model_settings.as_ref())
-            .peekable();
-        if layers.peek().is_none() {
-            return std::borrow::Cow::Borrowed(&self.model_settings);
-        }
-        let mut merged = ModelSettings::default();
-        for layer in layers {
-            merged = merged.resolve(Some(layer));
-        }
-        std::borrow::Cow::Owned(merged.resolve(Some(&self.model_settings)))
+            .filter_map(|c| ComposableLayer::model_settings(&*c.parts))
+            .fold(ModelSettings::default(), |acc, s| {
+                crate::model_settings::merge(&acc, Some(s))
+            });
+        crate::model_settings::merge(&base, Some(&self.model_settings))
     }
 }

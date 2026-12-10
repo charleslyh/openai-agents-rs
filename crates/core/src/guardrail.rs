@@ -90,7 +90,7 @@ impl InputGuardrail {
     /// Run the guardrail.
     ///
     /// Python wraps the guardrail body in `guardrail_span(name)`, so the check is visible in the
-    /// trace and inherits the run's tracing switch (`RunConfig.tracing_disabled`).
+    /// trace and inherits the run's tracing switch (`RunOptions.tracing.disabled`).
     pub async fn run(
         &self,
         agent: Arc<Agent>,
@@ -155,7 +155,7 @@ impl OutputGuardrail {
     /// Run the guardrail.
     ///
     /// Python wraps the guardrail body in `guardrail_span(name)`, so the check is visible in the
-    /// trace and inherits the run's tracing switch (`RunConfig.tracing_disabled`).
+    /// trace and inherits the run's tracing switch (`RunOptions.tracing.disabled`).
     pub async fn run(
         &self,
         agent: Arc<Agent>,

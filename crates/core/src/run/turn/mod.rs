@@ -34,10 +34,10 @@ use crate::tool::FunctionTool;
 use crate::tracing::SpanGuard;
 
 use super::agent_loop::{emit, EventTx};
-use super::config::{OutputGuardrailBlockedMessage, RunOptions};
 use super::errors::{
     accept_handler_output, build_run_error_data, invoke_run_error_handler, RunHandledError,
 };
+use super::options::{OutputGuardrailBlockedMessage, RunOptions};
 
 /// Rejects the option combinations Python rejects when it builds its `RunConfig`, and returns the
 /// tool concurrency the loop needs.
@@ -45,22 +45,15 @@ use super::errors::{
 /// Rust has no constructor to hook, so the run reports them as a [`UserError`] before doing any
 /// work. Separate from the loop because it reads only `options` and returns early.
 pub(crate) fn validate_run_options(options: &RunOptions) -> Result<Option<usize>, AgentsError> {
-    let max_tool_concurrency = options
-        .run_config
-        .tools
-        .execution
-        .and_then(|c| c.max_function_tool_concurrency);
+    let max_tool_concurrency = options.tools.max_concurrency;
     if matches!(
-        &options.run_config.tools.guardrail_blocked_message,
+        &options.tools.guardrail_blocked_message,
         Some(OutputGuardrailBlockedMessage::Text(text)) if text.is_empty()
     ) {
         return Err(UserError::new("output_guardrail_blocked_message must be non-empty").into());
     }
     if max_tool_concurrency == Some(0) {
-        return Err(UserError::new(
-            "tool_execution.max_function_tool_concurrency must be at least 1",
-        )
-        .into());
+        return Err(UserError::new("tools.max_concurrency must be at least 1").into());
     }
     Ok(max_tool_concurrency)
 }
@@ -246,7 +239,7 @@ pub(crate) async fn handle_max_turns_exceeded(
         done_items,
         end.raw_responses,
         end.agent,
-        end.options.run_config.model.reasoning_item_id_policy,
+        end.options.keep_reasoning_id,
     );
     let Some(handled) = invoke_run_error_handler(
         end.options.error_handlers.max_turns.clone(),
@@ -283,12 +276,12 @@ pub(crate) async fn record_turn_output(
     events: &Option<EventTx>,
     generated_items: &mut Vec<RunItem>,
     current_input_items: &mut Vec<Value>,
-    reasoning_item_id_policy: Option<crate::items::ReasoningItemIdPolicy>,
+    keep_reasoning_id: bool,
 ) {
     for item in &response.output {
         current_input_items.push(crate::items::apply_reasoning_item_id_policy(
             item,
-            reasoning_item_id_policy,
+            keep_reasoning_id,
         ));
     }
     for (_tool, output, call_id) in tool_results {

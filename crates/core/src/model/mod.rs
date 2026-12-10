@@ -22,7 +22,7 @@ pub use provider::{MissingProvider, ModelProvider, MultiProvider};
 pub enum ModelRef {
     /// A pre-built model instance.
     Instance(Arc<dyn Model>),
-    /// A model name resolved through `RunConfig.model_provider`.
+    /// A model name resolved through `RunOptions.model_provider`.
     Name(String),
 }
 

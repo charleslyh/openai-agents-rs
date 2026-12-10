@@ -256,6 +256,30 @@ impl Reasoning {
     }
 }
 
+/// Overlay two `reasoning` values field by field: choosing a lower `effort` for one run keeps the
+/// `summary` the deployment configured, and vice versa.
+///
+/// Deliberately a free function here rather than a method on [`Reasoning`]: `Reasoning` is a
+/// provider wire payload (`openai.types.shared.Reasoning`), not one of this crate's configuration
+/// layers. How two of them combine is a rule of the layer that holds them ([`ModelSettings`]);
+/// putting it on the atom would teach a request DTO about this SDK's layering.
+///
+/// The destructuring pattern names every field and has no `..`, so adding a field to `Reasoning`
+/// stops this function compiling — the "you cannot forget the new field" guarantee comes from the
+/// pattern, not from where the function lives.
+fn merge_reasoning(base: &Reasoning, over: &Reasoning) -> Reasoning {
+    let Reasoning {
+        effort,
+        summary,
+        extra,
+    } = over;
+    Reasoning {
+        effort: effort.clone().or_else(|| base.effort.clone()),
+        summary: summary.clone().or(base.summary.clone()),
+        extra: merge_maps(Some(&base.extra), Some(extra)).unwrap_or_default(),
+    }
+}
+
 impl From<ReasoningEffort> for Reasoning {
     fn from(effort: ReasoningEffort) -> Self {
         Self::effort(effort)
@@ -335,56 +359,96 @@ pub struct ModelSettings {
     pub retry: Option<crate::retry::ModelRetrySettings>,
 }
 
-impl ModelSettings {
-    /// Produce a new instance by overlaying non-`None` values from `override`.
-    ///
-    /// Equivalent to Python's `ModelSettings.resolve(override)` (`model_settings.py:254`): every
-    /// field is replaced when the override is not `None`, **except** `extra_args`, whose
-    /// dictionaries are merged (`model_settings.py:273-282`). `tool_choice` may additionally be
-    /// cleared back to `None` by the reset logic in the runner.
-    pub fn resolve(&self, override_settings: Option<&ModelSettings>) -> ModelSettings {
-        let Some(o) = override_settings else {
-            return self.clone();
+/// Overlay the non-`None` fields of `over` on top of `base`.
+///
+/// Every field is replaced when the overlay sets it, **except** `extra_args`, whose dictionaries
+/// are merged (Python merges only that one; `model_settings.py:273-282`). `tool_choice` may
+/// additionally be cleared back to `None` by the reset logic in the runner.
+///
+/// `over` is optional because a layer that sets nothing is a real case: `None` leaves `base`
+/// as it is, so a caller can pass `b.settings` without asking whether it exists.
+///
+/// A free function rather than a method, and the same shape as [`merge_reasoning`] and
+/// [`merge_retry`]: combining two settings values is a rule of whoever holds both, not a
+/// capability of the value being combined.
+pub fn merge(base: &ModelSettings, over: Option<&ModelSettings>) -> ModelSettings {
+    let Some(over) = over else {
+        return base.clone();
+    };
+    let mut out = base.clone();
+    macro_rules! overlay {
+        ($($field:ident),* $(,)?) => {
+            $(if over.$field.is_some() {
+                out.$field = over.$field.clone();
+            })*
         };
-        let mut out = self.clone();
-        macro_rules! overlay {
-            ($($field:ident),* $(,)?) => {
-                $(if o.$field.is_some() {
-                    out.$field = o.$field.clone();
-                })*
-            };
-        }
-        overlay!(
-            temperature,
-            top_p,
-            frequency_penalty,
-            presence_penalty,
-            tool_choice,
-            parallel_tool_calls,
-            truncation,
-            max_tokens,
-            reasoning,
-            verbosity,
-            store,
-            top_logprobs,
-            include_usage,
-            response_include,
-            metadata,
-            extra_body,
-            extra_headers,
-            extra_query,
-            preserve_raw_usage,
-            timeout,
-        );
-        // Python merges `retry` field by field (`_merge_retry_settings`).
-        out.retry = match (&self.retry, &o.retry) {
-            (None, over) => over.clone(),
-            (Some(base), None) => Some(base.clone()),
-            (Some(base), Some(over)) => Some(base.merged_with(over)),
-        };
-        // Python merges only `extra_args`; every other mapping is replaced wholesale.
-        out.extra_args = merge_maps(self.extra_args.as_ref(), o.extra_args.as_ref());
-        out
+    }
+    overlay!(
+        temperature,
+        top_p,
+        frequency_penalty,
+        presence_penalty,
+        tool_choice,
+        parallel_tool_calls,
+        truncation,
+        max_tokens,
+        verbosity,
+        store,
+        top_logprobs,
+        include_usage,
+        response_include,
+        metadata,
+        extra_body,
+        extra_headers,
+        extra_query,
+        preserve_raw_usage,
+        timeout,
+    );
+    // Compound settings values overlay field by field, unlike the scalars above.
+    out.reasoning = merge_field(&base.reasoning, &over.reasoning, merge_reasoning);
+    out.retry = merge_field(&base.retry, &over.retry, merge_retry);
+    // Python merges only `extra_args`; every other mapping is replaced wholesale.
+    out.extra_args = merge_maps(base.extra_args.as_ref(), over.extra_args.as_ref());
+    out
+}
+
+/// Apply `combine` when both sides are present, keeping whichever side exists otherwise.
+fn merge_field<T, F>(base: &Option<T>, over: &Option<T>, combine: F) -> Option<T>
+where
+    F: Fn(&T, &T) -> T,
+    T: Clone,
+{
+    match (base, over) {
+        (Some(base), None) => Some(base.clone()),
+        (None, None) => None,
+        (None, Some(over)) => Some(over.clone()),
+        (Some(base), Some(over)) => Some(combine(base, over)),
+    }
+}
+
+/// Overlay two `retry` values: non-`None` fields win, and the backoff is merged field by field
+/// (Python: `_merge_retry_settings`).
+fn merge_retry(
+    base: &crate::retry::ModelRetrySettings,
+    over: &crate::retry::ModelRetrySettings,
+) -> crate::retry::ModelRetrySettings {
+    crate::retry::ModelRetrySettings {
+        max_retries: over.max_retries.or(base.max_retries),
+        backoff: merge_field(&base.backoff, &over.backoff, merge_retry_backoff),
+        policy: over.policy.clone().or_else(|| base.policy.clone()),
+    }
+}
+
+/// Overlay the non-`None` fields of `over` (Python: `_merge_backoff_settings`).
+fn merge_retry_backoff(
+    base: &crate::retry::ModelRetryBackoffSettings,
+    over: &crate::retry::ModelRetryBackoffSettings,
+) -> crate::retry::ModelRetryBackoffSettings {
+    crate::retry::ModelRetryBackoffSettings {
+        initial_delay: over.initial_delay.or(base.initial_delay),
+        max_delay: over.max_delay.or(base.max_delay),
+        multiplier: over.multiplier.or(base.multiplier),
+        jitter: over.jitter.or(base.jitter),
     }
 }
 
@@ -422,6 +486,117 @@ mod tests {
             .collect()
     }
 
+    /// A run that only turns the effort down keeps the summary the deployment configured: the two
+    /// are independent sub-fields of one compound value, not one indivisible value.
+    #[test]
+    fn resolve_overlays_reasoning_field_by_field() {
+        let base = ModelSettings {
+            reasoning: Some(
+                Reasoning::effort(ReasoningEffort::High).with_summary(ReasoningSummary::Detailed),
+            ),
+            ..Default::default()
+        };
+        let overlay = ModelSettings {
+            reasoning: Some(Reasoning::effort(ReasoningEffort::Low)),
+            ..Default::default()
+        };
+        let merged = merge(&base, Some(&overlay));
+        let reasoning = merged.reasoning.expect("reasoning kept");
+        assert_eq!(reasoning.effort, Some(ReasoningEffort::Low));
+        assert_eq!(
+            reasoning.summary,
+            Some(ReasoningSummary::Detailed),
+            "a lower effort must not drop the configured summary"
+        );
+    }
+
+    /// An absent override leaves the base untouched, so a caller can pass a settings field it
+    /// never set without asking first.
+    #[test]
+    fn merge_leaves_the_base_when_there_is_no_override() {
+        let base = ModelSettings {
+            temperature: Some(0.3),
+            max_tokens: Some(11),
+            ..Default::default()
+        };
+        assert_eq!(merge(&base, None), base);
+    }
+
+    /// The reverse direction too: setting only the summary keeps the base effort.
+    #[test]
+    fn resolve_keeps_the_base_effort_when_only_the_summary_is_overridden() {
+        let base = ModelSettings {
+            reasoning: Some(
+                Reasoning::effort(ReasoningEffort::High).with_summary(ReasoningSummary::Auto),
+            ),
+            ..Default::default()
+        };
+        let overlay = ModelSettings {
+            reasoning: Some(Reasoning::default().with_summary(ReasoningSummary::Concise)),
+            ..Default::default()
+        };
+        let reasoning = merge(&base, Some(&overlay))
+            .reasoning
+            .expect("reasoning kept");
+        assert_eq!(reasoning.effort, Some(ReasoningEffort::High));
+        assert_eq!(reasoning.summary, Some(ReasoningSummary::Concise));
+    }
+
+    #[test]
+    fn resolve_merges_reasoning_extra() {
+        let base = ModelSettings {
+            reasoning: Some(Reasoning::effort(ReasoningEffort::High).with_extra("mode", 1.into())),
+            ..Default::default()
+        };
+        let overlay = ModelSettings {
+            reasoning: Some(Reasoning::default().with_extra("context", 2.into())),
+            ..Default::default()
+        };
+        let reasoning = merge(&base, Some(&overlay))
+            .reasoning
+            .expect("reasoning kept");
+        assert_eq!(reasoning.effort, Some(ReasoningEffort::High));
+        assert_eq!(reasoning.extra.get("mode"), Some(&Value::from(1)));
+        assert_eq!(reasoning.extra.get("context"), Some(&Value::from(2)));
+    }
+
+    #[test]
+    fn resolve_merges_retry_field_by_field() {
+        use crate::retry::ModelRetryBackoffSettings;
+
+        let base = ModelSettings {
+            retry: Some(
+                crate::retry::ModelRetrySettings::new(
+                    3,
+                    crate::retry::RetryPolicy::new(|_| async { crate::retry::RetryDecision::no() }),
+                )
+                .with_backoff(ModelRetryBackoffSettings {
+                    multiplier: Some(2.0),
+                    ..Default::default()
+                }),
+            ),
+            ..Default::default()
+        };
+        let overlay = ModelSettings {
+            retry: Some(crate::retry::ModelRetrySettings::default().with_backoff(
+                ModelRetryBackoffSettings {
+                    jitter: Some(false),
+                    ..Default::default()
+                },
+            )),
+            ..Default::default()
+        };
+        let retry = merge(&base, Some(&overlay)).retry.expect("retry kept");
+        assert_eq!(
+            retry.max_retries,
+            Some(3),
+            "unset in the overlay: base wins"
+        );
+        let backoff = retry.backoff.expect("backoff kept");
+        assert_eq!(backoff.multiplier, Some(2.0), "base sub-field kept");
+        assert_eq!(backoff.jitter, Some(false), "overlay sub-field wins");
+    }
+
     #[test]
     fn resolve_overlays_non_none_values() {
         let base = ModelSettings {
@@ -433,7 +608,7 @@ mod tests {
             temperature: Some(0.9),
             ..Default::default()
         };
-        let merged = base.resolve(Some(&overlay));
+        let merged = merge(&base, Some(&overlay));
         assert_eq!(merged.temperature, Some(0.9));
         assert_eq!(merged.max_tokens, Some(10));
     }
@@ -449,7 +624,7 @@ mod tests {
             extra_args: Some(map(&[("b", Value::from(2))])),
             ..Default::default()
         };
-        let merged = base.resolve(Some(&overlay));
+        let merged = merge(&base, Some(&overlay));
         assert_eq!(merged.extra_args.as_ref().unwrap().len(), 2);
         assert_eq!(merged.extra_headers.as_ref().unwrap().len(), 1);
     }
@@ -472,7 +647,7 @@ mod tests {
             extra_args: Some(map(&[("b", Value::from(2))])),
             ..Default::default()
         };
-        let merged = base.resolve(Some(&overlay));
+        let merged = merge(&base, Some(&overlay));
         assert_eq!(merged.metadata.as_ref().unwrap().len(), 1);
         assert!(merged.metadata.as_ref().unwrap().contains_key("team"));
         assert_eq!(merged.extra_body, Some(serde_json::json!({"seed": 2})));

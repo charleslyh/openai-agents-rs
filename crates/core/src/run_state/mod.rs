@@ -77,7 +77,7 @@ pub struct RunState {
     pub raw_responses: Arc<Vec<ModelResponse>>,
     /// Aggregated usage.
     pub usage: Usage,
-    /// Max turns for the run; `None` disables the limit (Python: `RunOptions.max_turns = None`).
+    /// Max turns for the run; `None` disables the limit (Python: `Runner.run(max_turns=None)`).
     pub max_turns: Option<usize>,
     /// Turn index when interrupted (1-based, matches run loop).
     pub turn: usize,

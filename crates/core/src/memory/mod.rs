@@ -31,21 +31,30 @@ pub use facts::{
 pub use summary::{HierarchicalSummarizer, Summarize};
 
 /// Settings for session reads (Python: `SessionSettings`).
+///
+/// Pure data: how a session's own settings and a run's override combine is
+/// [`merge_session_settings`]'s job, not this type's.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SessionSettings {
     /// Maximum number of stored items to load; `None` loads everything.
     pub limit: Option<usize>,
 }
 
-impl SessionSettings {
-    /// Overlay the non-`None` fields of `over` on top of `self` (Python: `resolve`).
-    pub fn resolve(self, over: Option<SessionSettings>) -> SessionSettings {
-        match over {
-            Some(over) => SessionSettings {
-                limit: over.limit.or(self.limit),
-            },
-            None => self,
-        }
+/// Overlay the non-`None` fields of `over` on top of `base`.
+///
+/// A free function rather than a method: the session and the run each hold one of these, and it
+/// is the layer that holds both (`prepare_input_with_session`) that decides how they combine.
+/// `over` is optional so a caller can pass the run's policy without asking whether it was set;
+/// `None` leaves `base` as it is.
+pub fn merge_session_settings(
+    base: SessionSettings,
+    over: Option<SessionSettings>,
+) -> SessionSettings {
+    match over {
+        Some(over) => SessionSettings {
+            limit: over.limit.or(base.limit),
+        },
+        None => base,
     }
 }
 
@@ -225,10 +234,8 @@ pub(crate) async fn prepare_input_with_session(
     callback: Option<&SessionInputCallback>,
     new_items: Vec<Value>,
 ) -> Result<(Vec<Value>, Vec<Value>), AgentsError> {
-    let settings = session
-        .session_settings()
-        .unwrap_or_default()
-        .resolve(run_settings);
+    let settings =
+        merge_session_settings(session.session_settings().unwrap_or_default(), run_settings);
     let history = session.get_items(settings.limit).await?;
 
     let (combined, from_history, to_save) = match callback {

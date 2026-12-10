@@ -57,8 +57,8 @@ pub struct RunResult {
     pub tool_input_guardrail_results: Vec<ToolInputGuardrailResult>,
     /// Results of the tool output guardrails that ran (Python: `tool_output_guardrail_results`).
     pub tool_output_guardrail_results: Vec<ToolOutputGuardrailResult>,
-    /// The `RunConfig.reasoning_item_id_policy` this run used, applied by [`Self::to_input_list`].
-    pub reasoning_item_id_policy: Option<crate::items::ReasoningItemIdPolicy>,
+    /// The `RunOptions.keep_reasoning_id` this run used, applied by [`Self::to_input_list`].
+    pub keep_reasoning_id: bool,
     /// Turns the run took.
     pub(crate) turns: usize,
     /// Where `final_output` came from.
@@ -252,7 +252,7 @@ impl RunResult {
             if item.is_model_input() {
                 items.push(crate::items::apply_reasoning_item_id_policy(
                     item.raw_item(),
-                    self.reasoning_item_id_policy,
+                    self.keep_reasoning_id,
                 ));
             }
         }

@@ -83,7 +83,7 @@ impl ModelProvider for MultiProvider {
     async fn get_model(&self, model_name: Option<&str>) -> Result<Arc<dyn Model>, UserError> {
         let Some(name) = model_name else {
             return Err(UserError::new(
-                "MultiProvider requires a model name; set `Agent.model` or `RunConfig.model`",
+                "MultiProvider requires a model name; set `Agent.model` or `RunOptions.model`",
             ));
         };
         let (prefix, rest) = self.split(name);
@@ -108,7 +108,7 @@ pub struct MissingProvider;
 impl ModelProvider for MissingProvider {
     async fn get_model(&self, model_name: Option<&str>) -> Result<Arc<dyn Model>, UserError> {
         Err(UserError::new(format!(
-            "No ModelProvider can resolve `{}`. Set `RunConfig.model.provider`, or install a \
+            "No ModelProvider can resolve `{}`. Set `RunOptions.model_provider`, or install a \
              default with `Runtime::set_model_provider` / `set_model_provider_factory` (the \
              `opai-agents` crate installs an OpenAI one on `Runtime::global()` when its \
              `openai` feature is on and `OPENAI_API_KEY` or `OPENAI_BASE_URL` is set).",

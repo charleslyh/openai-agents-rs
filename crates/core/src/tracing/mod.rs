@@ -8,7 +8,7 @@ mod types;
 pub use processor::{
     add_trace_processor, flush_traces, set_trace_processors, InMemoryProcessor, TracingProcessor,
 };
-pub use types::{Span, SpanData, SpanError, Trace, TracingConfig};
+pub use types::{Span, SpanData, SpanError, Trace};
 
 pub(crate) use processor::TracingState;
 

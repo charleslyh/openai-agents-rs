@@ -173,7 +173,7 @@ pub struct Agent {
     /// MCP servers whose tools the agent can call (Python: `Agent.mcp_servers`).
     pub mcp_servers: Vec<Arc<dyn McpServer>>,
     /// How MCP tools become function tools (Python: `Agent.mcp_config`).
-    pub mcp_config: McpSettings,
+    pub mcp_settings: McpSettings,
     /// Mounted [`Capability`] bundles (Rust-only); add with [`Agent::capability`].
     capabilities: Vec<MountedCapability>,
 }
@@ -214,7 +214,7 @@ impl Agent {
             output_guardrails: Vec::new(),
             hooks: None,
             mcp_servers: Vec::new(),
-            mcp_config: McpSettings::default(),
+            mcp_settings: McpSettings::default(),
             capabilities: Vec::new(),
         }
     }
@@ -226,8 +226,8 @@ impl Agent {
     }
 
     /// Settings for converting MCP tools.
-    pub fn mcp_config(mut self, config: McpSettings) -> Self {
-        self.mcp_config = config;
+    pub fn mcp_settings(mut self, config: McpSettings) -> Self {
+        self.mcp_settings = config;
         self
     }
 
@@ -374,8 +374,13 @@ impl Agent {
         let mut tools = self.enabled_tools(context).await;
         if !self.mcp_servers.is_empty() {
             tools.extend(
-                crate::mcp::mcp_function_tools(&self.mcp_servers, &self.mcp_config, context, self)
-                    .await?,
+                crate::mcp::mcp_function_tools(
+                    &self.mcp_servers,
+                    &self.mcp_settings,
+                    context,
+                    self,
+                )
+                .await?,
             );
         }
         Ok(tools)

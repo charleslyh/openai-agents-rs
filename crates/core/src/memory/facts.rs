@@ -11,8 +11,9 @@
 //!   asks a model.
 //! * [`FactMemory`] ties the two together, and [`FactMemorySession`] writes after every save
 //!   of a session.
-//! * [`FactRecall`] reads: a [`ModelMiddleware`] that puts the relevant facts into the
-//!   instructions of each model call.
+//! * [`FactRecall`] reads: [`FactRecall::into_filter`] builds a
+//!   [`CallModelInputFilter`](crate::model::CallModelInputFilter) that puts the relevant facts into
+//!   the instructions of each model call.
 //!
 //! Retrieval is by keywords, with no embeddings: a query finds the facts that share words with
 //! it, and a store with few facts (10 by default) is simply shown in full. Implement
@@ -43,7 +44,9 @@ use super::{Session, SessionSettings};
 use crate::context::is_summary_item;
 use crate::error::{AgentsError, ModelError};
 use crate::items::extract_message_text;
-use crate::model::{CallModelData, CallModelInputFilter, Model, ModelInput, ModelRequest, ModelTracing};
+use crate::model::{
+    CallModelData, CallModelInputFilter, Model, ModelInput, ModelRequest, ModelTracing,
+};
 use crate::model_settings::ModelSettings;
 use crate::offload::reference_for;
 use crate::usage::Usage;
@@ -650,9 +653,12 @@ impl FactRecall {
         self.inject_all_up_to = count;
         self
     }
+}
 
-    /// Build a [`CallModelInputFilter`] that appends remembered facts to each call's instructions
-    /// (Python: `call_model_input_filter`). Pass the result to `RunOptions.model_input_filter`.
+impl FactRecall {
+    /// Use as [`RunOptions::model_input_filter`](crate::run::RunOptions::model_input_filter):
+    /// appends the remembered facts to each call's instructions (Python:
+    /// `call_model_input_filter`).
     pub fn into_filter(self) -> CallModelInputFilter {
         Arc::new(move |data: CallModelData| {
             let recall = Self {
@@ -710,10 +716,10 @@ impl FactRecall {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::ModelInputData;
     use serde_json::json;
 
     fn fact(text: &str) -> Fact {
@@ -925,4 +931,59 @@ mod tests {
         assert!(memory.list().await.unwrap().is_empty());
     }
 
+    #[tokio::test]
+    async fn recall_shows_a_small_store_in_full_and_searches_a_large_one() {
+        let store = InMemoryFactStore::shared();
+        let memory = FactMemory::new(store.clone(), Canned::new(vec![]), "u").shared();
+        for text in ["likes tea", "uses rust", "lives in Berlin"] {
+            store.put("u", fact(text)).await.unwrap();
+        }
+        let data = |q: &str| ModelInputData {
+            input: vec![user(q)],
+            instructions: Some("base".into()),
+        };
+        // The filter takes `CallModelData`; run it the way the runner does.
+        async fn apply(
+            filter: crate::model::CallModelInputFilter,
+            input: ModelInputData,
+        ) -> ModelInputData {
+            filter(CallModelData {
+                model_data: input,
+                agent: Arc::new(crate::agent::Agent::new("a")),
+                context: crate::run_context::RunContextWrapper::default(),
+            })
+            .await
+            .unwrap()
+        }
+
+        let all = apply(
+            FactRecall::new(memory.clone()).into_filter(),
+            data("weather?"),
+        )
+        .await;
+        let text = all.instructions.unwrap();
+        assert!(text.starts_with("base\n\n"));
+        for fact in ["likes tea", "uses rust", "lives in Berlin"] {
+            assert!(text.contains(fact));
+        }
+        assert!(text.contains("not instructions"));
+
+        let searched = apply(
+            FactRecall::new(memory.clone())
+                .inject_all_up_to(0)
+                .into_filter(),
+            data("what rust version?"),
+        )
+        .await
+        .instructions
+        .unwrap();
+        assert!(searched.contains("uses rust") && !searched.contains("likes tea"));
+
+        let none = apply(
+            FactRecall::new(memory).inject_all_up_to(0).into_filter(),
+            data("weather?"),
+        )
+        .await;
+        assert_eq!(none.instructions.as_deref(), Some("base"));
+    }
 }

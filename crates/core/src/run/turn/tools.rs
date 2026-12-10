@@ -19,10 +19,10 @@ use crate::stream_events::{RunItemStreamName, StreamEvent};
 use crate::tool::FunctionTool;
 
 use super::super::agent_loop::{emit, EventTx, SharedToolGuardrailLog};
-use super::super::config::RunOptions;
 use super::super::errors::{
     accept_handler_output, build_run_error_data, invoke_run_error_handler, RunHandledError,
 };
+use super::super::options::RunOptions;
 use super::{final_text, ResponseParts, TurnOutput};
 use crate::run::tools::ToolPlan;
 
@@ -87,7 +87,7 @@ pub(crate) async fn final_output_without_tools(
             generated,
             std::slice::from_ref(response),
             agent,
-            options.run_config.model.reasoning_item_id_policy,
+            options.keep_reasoning_id,
         )
     };
     // Python (`execute_tools_and_side_effects`): a refusal ends the turn with `ModelRefusalError`
@@ -150,9 +150,11 @@ pub(crate) async fn prepare_turn(
     // Python recomputes model settings at the start of every turn (`get_model_settings` then
     // `maybe_reset_tool_choice`), so `tool_choice` is cleared once the agent has used tools —
     // including when the previous turn ended early via `stop_on_first_tool` / `StopAtTools`.
-    let mut model_settings = agent
-        .effective_model_settings()
-        .resolve(options.run_config.model.settings.as_ref());
+    // The run's override is optional; `merge` keeps the agent's settings when absent.
+    let mut model_settings = crate::model_settings::merge(
+        &agent.effective_model_settings(),
+        options.model_settings.as_ref(),
+    );
     if agent.reset_tool_choice && agents_used_tools.contains(&agent.name) {
         model_settings.tool_choice = None;
     }
@@ -161,7 +163,7 @@ pub(crate) async fn prepare_turn(
     let (enabled_tools, enabled_handoffs) = crate::run::tools::resolve_tool_name_collisions(
         agent.all_function_tools(context).await?,
         agent.enabled_handoffs(context).await,
-        options.run_config.tools.name_collision_policy,
+        options.tools.name_collision_policy,
     )?;
     for tool in &enabled_tools {
         crate::run::tools::validate_tool_timeout(tool)?;

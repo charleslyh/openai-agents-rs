@@ -10,20 +10,17 @@ use crate::memory::Session;
 
 pub(crate) struct SessionWriter {
     session: Arc<dyn Session>,
-    policy: Option<crate::items::ReasoningItemIdPolicy>,
+    keep_reasoning_id: bool,
     /// The run's input, until it has been saved.
     pub(crate) pending_input: Option<Vec<Value>>,
     pub(crate) saved_items: usize,
 }
 
 impl SessionWriter {
-    pub(crate) fn new(
-        session: Arc<dyn Session>,
-        policy: Option<crate::items::ReasoningItemIdPolicy>,
-    ) -> Self {
+    pub(crate) fn new(session: Arc<dyn Session>, keep_reasoning_id: bool) -> Self {
         Self {
             session,
-            policy,
+            keep_reasoning_id,
             pending_input: None,
             saved_items: 0,
         }
@@ -70,7 +67,7 @@ impl SessionWriter {
             items[start..]
                 .iter()
                 .filter(|i| i.is_model_input())
-                .map(|i| apply_reasoning_item_id_policy(i.raw_item(), self.policy)),
+                .map(|i| apply_reasoning_item_id_policy(i.raw_item(), self.keep_reasoning_id)),
         );
         self.saved_items = items.len();
         if !out.is_empty() {

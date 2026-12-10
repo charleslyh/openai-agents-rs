@@ -9,7 +9,7 @@ use crate::model::{Model, ModelProvider, ModelRef};
 use crate::model_settings::{ModelSettings, Reasoning, ReasoningEffort};
 use crate::runtime::Runtime;
 
-use super::config::RunConfig;
+use super::options::RunOptions;
 
 /// Record `root` and every agent it owns through `handoff(..)`, by name. Late-bound handoffs
 /// are stand-ins and are skipped; the first agent seen under a name is kept. Only `Arc`s are
@@ -87,7 +87,7 @@ pub(crate) fn resolve_agent_by_name(
 }
 
 /// Register how to build [`Runtime::global()`]'s default [`ModelProvider`], used when
-/// `RunConfig.model.provider` is not set (Python: the default `MultiProvider` behind `RunConfig`).
+/// `RunOptions.model_provider` is not set (Python: the default `MultiProvider` behind `RunConfig`).
 ///
 /// Core knows no concrete provider. A crate that does (the `opai-agents` crate with its
 /// `openai` feature) registers a factory here, and core calls it once, the first time a model
@@ -98,7 +98,7 @@ pub(crate) fn resolve_agent_by_name(
 /// Thin wrapper over [`Runtime::global().set_model_provider_factory`](Runtime::set_model_provider_factory);
 /// prefer building an explicit [`Runtime`] in new code. The default can be registered once per
 /// process. Returns `false`, leaving the earlier one in place, if there already is one. Choose a
-/// provider for a single run with `RunConfig.model.provider` instead.
+/// provider for a single run with `RunOptions.model_provider` instead.
 pub fn set_default_model_provider_factory(
     factory: impl Fn() -> Arc<dyn ModelProvider> + Send + Sync + 'static,
 ) -> bool {
@@ -152,19 +152,19 @@ impl ResolvedModel {
 /// resolved without the suffix (Rust-only, X-006).
 pub(crate) async fn resolve_model(
     agent: &Agent,
-    run_config: &RunConfig,
+    options: &RunOptions,
 ) -> Result<ResolvedModel, AgentsError> {
-    let provider: Arc<dyn ModelProvider> = match &run_config.model.provider {
+    let provider: Arc<dyn ModelProvider> = match &options.model_provider {
         Some(p) => Arc::clone(p),
         None => default_provider(),
     };
 
-    match run_config.model.model_ref.as_ref().or(agent.model.as_ref()) {
+    match options.model_ref.as_ref().or(agent.model.as_ref()) {
         Some(ModelRef::Instance(m)) => Ok(ResolvedModel::instance(m)),
         Some(ModelRef::Name(name)) => ResolvedModel::named(&*provider, name).await,
         None => Err(UserError::new(
             "No model configured. Bind a Model (e.g. ScriptedModel) via `Agent::model`, set \
-             `Agent::model` / `RunConfig.model` to a name resolvable by a ModelProvider, or \
+             `Agent::model` / `RunOptions.model_ref` to a name resolvable by a ModelProvider, or \
              install a default with `set_default_model_provider_factory` (the `opai-agents` crate does so \
              for OpenAI when its `openai` feature is on and OPENAI_API_KEY is set).",
         )
@@ -206,17 +206,17 @@ mod tests {
         }
     }
 
-    fn config_with(provider: Arc<dyn ModelProvider>) -> RunConfig {
-        let mut config = RunConfig::default();
-        config.model.provider = Some(provider);
-        config
+    fn config_with(provider: Arc<dyn ModelProvider>) -> RunOptions {
+        let mut options = RunOptions::default();
+        options.model_provider = Some(provider);
+        options
     }
 
     #[tokio::test]
     async fn an_instance_on_the_agent_is_used_as_is() {
         let instance: Arc<dyn Model> = Arc::new(Never);
         let agent = Agent::new("a").model(Arc::clone(&instance));
-        let resolved = resolve_model(&agent, &RunConfig::default()).await.unwrap();
+        let resolved = resolve_model(&agent, &RunOptions::default()).await.unwrap();
         assert!(Arc::ptr_eq(&resolved.model, &instance));
         assert!(resolved.name_effort.is_none());
     }
@@ -242,16 +242,16 @@ mod tests {
     #[tokio::test]
     async fn the_run_config_wins_over_the_agent() {
         let run_instance: Arc<dyn Model> = Arc::new(Never);
-        let mut config = RunConfig::default();
-        config.model.model_ref = Some(ModelRef::Instance(Arc::clone(&run_instance)));
+        let mut options = RunOptions::default();
+        options.model_ref = Some(ModelRef::Instance(Arc::clone(&run_instance)));
         let agent = Agent::new("a").model(Arc::new(Never));
-        let resolved = resolve_model(&agent, &config).await.unwrap();
+        let resolved = resolve_model(&agent, &options).await.unwrap();
         assert!(Arc::ptr_eq(&resolved.model, &run_instance));
     }
 
     #[tokio::test]
     async fn no_model_anywhere_is_an_actionable_error() {
-        let err = resolve_model(&Agent::new("a"), &RunConfig::default())
+        let err = resolve_model(&Agent::new("a"), &RunOptions::default())
             .await
             .err()
             .expect("must fail");

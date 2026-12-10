@@ -3,14 +3,13 @@
 //! The module is split by concern, and everything public is re-exported here so
 //! `crate::run::Thing` keeps working:
 //!
-//! - [`config`] — `RunConfig`, `RunOptions` and the settings hanging off them
+//! - [`options`] — `RunOptions` and the settings hanging off it
 //! - [`errors`] — the `error_handlers` machinery that turns a run-ending error into an output
 //! - `tools` — planning and executing the function tools of one turn
 //! - `agent_loop` — the agent loop itself
 
 mod agent_loop;
 mod as_tool;
-pub mod config;
 pub mod errors;
 mod finalize;
 pub mod options;
@@ -21,17 +20,16 @@ pub(crate) mod tools;
 mod turn;
 mod turn_loop;
 
-pub use config::{
-    default_trace_include_sensitive_data, OutputGuardrailBlockedMessage,
-    OutputGuardrailBlockedMessageArgs, RunConfig, RunOptions, ToolErrorFormatter,
-    ToolErrorFormatterArgs, ToolErrorKind, ToolExecutionConfig, ToolNameCollisionPolicy,
-    ToolNotFoundBehavior, DEFAULT_MAX_TURNS, OUTPUT_GUARDRAIL_BLOCKED_TOOL_OUTPUT,
-};
 pub use errors::{
     RunErrorData, RunErrorHandler, RunErrorHandlerInput, RunErrorHandlerResult, RunErrorHandlers,
     RunHandledError,
 };
-pub use options::{HandoffOptions, ModelOptions, SessionOptions, ToolOptions, TracingOptions};
+pub use options::{
+    default_trace_include_sensitive_data, HandoffOptions, OutputGuardrailBlockedMessage,
+    OutputGuardrailBlockedMessageArgs, RunOptions, ToolErrorFormatter, ToolErrorFormatterArgs,
+    ToolErrorKind, ToolNameCollisionPolicy, ToolNotFoundBehavior, ToolOptions, TracingOptions,
+    DEFAULT_MAX_TURNS, OUTPUT_GUARDRAIL_BLOCKED_TOOL_OUTPUT,
+};
 pub use resolve::{default_provider, set_default_model_provider_factory};
 
 pub use as_tool::{AgentToolStreamEvent, AgentToolStreamHandler, AsToolConfig};
