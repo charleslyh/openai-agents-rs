@@ -5,6 +5,8 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-14
+
 ### Added
 
 - `RunResult::status() -> RunStatus` (`Completed`/`Interrupted`/`Cancelled`): the one place to
@@ -18,9 +20,9 @@ All notable changes are recorded here. The format follows
   (`Arc<Vec<T>>` serializes exactly like `Vec<T>`; `serde`'s `rc` feature is now enabled
   workspace-wide for this), and the `RunState` schema stays `openai-agents-rs/4`.
 - `ToolFailureHandling::custom(closure)`: the constructor for the `Custom` variant, matching
-  `NeedsResolution::dynamic` / `ToolEnabled::dynamic`. `FunctionTool::with_failure_error_function`
-  is now a thin wrapper over it, and `ToolPolicy::on_failure` takes `impl Into<ToolFailureHandling>`
-  like its sibling setters `.enabled` / `.needs_resolution`.
+  `NeedsResolution::dynamic` / `ToolEnabled::dynamic`. `ToolPolicy::on_failure` takes
+  `impl Into<ToolFailureHandling>` like its sibling setters `.enabled` / `.needs_resolution`; see
+  below for `FunctionTool`'s own setters picking up the same short names.
 - `ContextReducer`: one trait for strategies that shorten a history, with `ReduceInput`,
   `ReduceOutcome` and `ReduceReport` (tokens before and after, dropped exchanges, summarized),
   and `ChainReducer` to run several in order.
@@ -43,10 +45,22 @@ All notable changes are recorded here. The format follows
   references.
 - Long-term fact memory: `FactStore` (`InMemoryFactStore`, keyword search), `FactExtractor`
   (`ModelFactExtractor`), `FactMemory`, `FactMemorySession` (learns from each save, user messages
-  only) and `FactRecall` (a `ModelMiddleware` that adds relevant facts to the instructions).
+  only) and `FactRecall`, which adds relevant facts to each model call through
+  `FactRecall::into_filter()` (a `CallModelInputFilter`; see the `ModelMiddleware` removal below).
 - `SqliteFactStore` (feature `sqlite`): a persistent `FactStore`; facts are scoped, ordered by
   recency and bound as parameters.
 - Examples `context_reducers` and `long_term_memory`.
+- `#[derive(Setters)]` (`opai-agents-macros`): generates chain setters from field attributes, so a
+  field and its setter are declared once. `#[setters(all)]` on the struct generates one for every
+  field unless it says `#[setter(skip)]`; the default (`#[setters(only)]`) needs an explicit
+  `#[setter]` per field. Four field styles cover what a hand-written setter used to:
+  `#[setter(into)]` (`Option<T>` takes `impl Into<T>`, for a bare `&str` on `Option<String>`),
+  `#[setter(exact)]` and `#[setter(some)]` (both keep `Arc<Concrete> -> Arc<dyn Trait>` unsizing
+  coercion working, which a generic `impl Into<..>` parameter would otherwise disable), and
+  `#[setter(push)]` (a `Vec<E>` field's setter appends one element instead of replacing the whole
+  vector). `ModelSettings`, `ModelRetryBackoffSettings`, `TracingOptions`, `HandoffOptions`,
+  `ToolOptions` and `RunOptions` are all built this way now; the local `setters!` macro that used
+  to do the same for three of them is gone.
 
 ### Removed
 
@@ -76,6 +90,59 @@ All notable changes are recorded here. The format follows
   `result.to_state()`, `state.resolve(&item, resolution)` for each pending call, then
   `Runner::run_state(&agent, state, options)` until the run is no longer `RunStatus::Interrupted`
   (see `examples/src/26_hitl.rs`, `examples/src/28_always_approve.rs`).
+- **Breaking:** `RunOptions::with(value)` (generic context insert) and `RunOptions::tune(edit)`
+  (an edit closure over `ModelSettings`) are gone. Use `RunOptions::insert_context(value)` — the
+  name says what it does to `RunOptions::extensions`, and there is no longer a second, more
+  generic spelling of the same insert. For `tune`, build the `ModelSettings` value and pass it to
+  `.model_settings(..)`: `.model_settings(ModelSettings::default().temperature(0.2))` instead of
+  `.tune(|s| s.temperature = Some(0.2))` — the chain setters `#[derive(Setters)]` generates make
+  this no longer the closure's only job.
+- **Breaking:** `RunConfig`, `ModelOptions`, `SessionOptions` and `ReasoningItemIdPolicy` are
+  gone. `RunOptions` absorbs every field `RunConfig` held directly (it was a thin wrapper), so
+  `options.run_config.model.*` / `.session.*` read as `options.*` on `RunOptions` itself:
+  `ModelOptions`'s `model_ref`/`provider`/`settings`/`input_filter`/`reasoning_item_id_policy`
+  become `RunOptions`'s `model_ref`/`model_provider`/`model_settings`/`model_input_filter` (the
+  `model_` prefix now says they are all one topic) and `keep_reasoning_id: bool` (see below);
+  `SessionOptions`'s `input_callback`/`session_settings` become `RunOptions::session_input_callback`
+  / `::session_settings` directly. `ReasoningItemIdPolicy::Preserve`/`None` — the only two
+  variants — collapse into that one `bool` (default `true`, same as `None`'s old meaning).
+  `TracingConfig` (just `include_task_and_turn_spans: Option<bool>`, installed via
+  `TracingOptions::config(TracingConfig { .. })`) is gone too; its one field is now
+  `TracingOptions::include_task_and_turn_spans` directly. `tracing`/`handoff`/`tools` stay as
+  `RunOptions` groups (`tools` renamed `tool_options`, see below); `ToolExecutionConfig`
+  (`ToolOptions.execution: Option<ToolExecutionConfig>`, one field,
+  `max_function_tool_concurrency`) is folded into `ToolOptions::max_concurrency` directly — the
+  `max_function_tool_` prefix only existed because the field sat on a struct not specific to
+  tools; the parent is already `ToolOptions`, so it would restate the parent.
+- **Breaking:** `ModelMiddleware` removed (the trait, `RunOptions`'s `.middleware(..)` chain
+  method, and the field it pushed onto). It duplicated `call_model_input_filter`
+  (`RunOptions::model_input_filter`, already the Python-parity mechanism) as a Rust-only
+  extension; `FactRecall::into_filter()` replaces the one built-in user. `ToolMiddleware` is
+  renamed `ToolInterceptor` (`tool_middleware.rs` is `tool_interceptor.rs`), and
+  `FunctionTool::with_middleware` is `with_interceptor`; a second call now replaces a tool's
+  wrapper instead of stacking a new one around the first.
+- **Breaking:** `McpConfig` renamed `McpSettings`, matching the existing `ModelSettings` /
+  `SessionSettings` naming for a plain data value with no behavior.
+- **Breaking:** `FunctionTool`'s setters are named after the field they assign, matching
+  `ToolPolicy`'s existing `timeout` / `enabled` / `on_failure`: `with_tool_input_guardrails` /
+  `with_tool_output_guardrails` / `with_timeout` / `with_timeout_behavior` /
+  `with_timeout_error_function` / `with_failure_error_function` / `with_is_enabled` /
+  `with_needs_resolution` are `input_guardrails` / `output_guardrails` / `timeout` /
+  `timeout_behavior` / `timeout_message` / `on_failure` / `enabled` / `needs_resolution`.
+- **Breaking:** `Handoff`'s setters, same rule: `with_input_filter` / `with_nest_handoff_history` /
+  `with_is_enabled` / `with_on_handoff` / `with_on_handoff_input` / `with_tool_name` /
+  `with_tool_description` are `input_filter` / `nest_handoff_history` / `enabled` / `on_handoff` /
+  `on_handoff_input` / `tool_name` / `tool_description`. In both: `with_*` means composing a value
+  or running a closure under a scope in the standard library, neither of which applies to a plain
+  field assignment.
+- **Breaking:** `Agent.model_name: Option<String>` is folded into `Agent.model: Option<ModelRef>`;
+  the setter `.model(impl Into<ModelRef>)` takes a name, an instance, or a `ModelRef` directly,
+  replacing the separate `.model(Arc<dyn Model>)` / `.model_name(impl Into<String>)`.
+- **Breaking:** `ToolUseBehavior::StopAtTools`'s field `stop_at_tool_names` is `names` — the variant
+  already says "tools".
+- **Breaking:** `SummarizerHooks::on_summarize_start` takes `&[Value]` (the items actually being
+  folded) instead of `usize` (their count), so a hook can inspect what is being summarized, not
+  just how much.
 
 ### Changed
 
@@ -87,6 +154,32 @@ All notable changes are recorded here. The format follows
   `CancelMode::Immediate` tearing the task down from outside it — new `ErrorKind::Cancelled`,
   distinct from a cooperative cancel's `Ok(RunResult)`). A consumer that only reads the event
   stream now shares one vocabulary with a returned run instead of a second, summary-shaped one.
+- **Breaking:** `RunOptions.tools` is `tool_options` (field and chain method): `Agent::tools` is
+  the tool list itself (`Vec<FunctionTool>`), `RunOptions::tools` was execution policy
+  (concurrency, name-collision handling, error text) — same word, unrelated shape. `RunOptions`'s
+  `hooks` and `model` keep their names; both mean the same thing on either receiver.
+- **Breaking:** `.tracing(edit)`, `.handoff(edit)` and `.tools(edit)` took an edit closure
+  (`impl FnOnce(&mut TracingOptions)`, etc.); they now take the whole replacement value directly
+  (`.tracing(TracingOptions::default().workflow_name("x"))`, and `.tools` is `.tool_options` — see
+  above). A single field is still reached by direct assignment
+  (`options.tracing.workflow_name = Some(..)`); the chain setters `#[derive(Setters)]` now
+  generates for `TracingOptions`/`HandoffOptions`/`ToolOptions` make the closure no longer the
+  only way to build one of these values in one expression.
+- **Breaking:** `RunOptions::input_filter(closure)` (an async closure,
+  `Fn(CallModelData) -> Fut<Output = Result<ModelInputData, AgentsError>>`, wrapped into an
+  `Arc<dyn Fn>` by the setter) is `RunOptions::model_input_filter(filter)`, taking an
+  already-built `CallModelInputFilter` instead of wrapping one for you. Build the filter with
+  `crate::context::input_filter(closure)` for a synchronous rewrite or `crate::reducer_filter(..)`
+  for a `ContextReducer`, then pass the result; `HandoffOptions::input_filter` (a different,
+  one-shot rewrite that runs once per handoff, not before every model call) is unaffected.
+- `RunOptions`'s six chain methods that nothing called (`keep_reasoning_id`,
+  `session_input_callback`, `session_settings`, `previous_response_id`, `conversation_id`,
+  `error_handlers`) are removed; assign the field directly. The chain methods that remain
+  (`max_turns`, `model`, `model_settings`, `model_input_filter`, `tracing`, `handoff`,
+  `tool_options`, `runtime`, `cancellation_token`, `session`, `hooks`, `model_provider`,
+  `input_guardrail`, `output_guardrail`) are now generated by `#[derive(Setters)]` rather than
+  hand-written, with the same signatures and behavior (`input_guardrail`/`output_guardrail` append
+  one guardrail; the other ten replace the whole value).
 
 ### Fixed
 

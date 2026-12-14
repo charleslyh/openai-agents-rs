@@ -37,10 +37,10 @@ Depend on `opai-agents`; it re-exports everything below under the paths the SDK 
 | `opai-agents-teams` | agent teams: a lead and long-lived teammates with mailboxes, a shared task list and a budget (experimental) | feature `teams` |
 
 ```toml
-opai-agents = "0.3"                                                        # core + OpenAI
-opai-agents = { version = "0.3", features = ["providers", "tools", "guardrails"] }
-opai-agents = { version = "0.3", features = ["mcp", "sqlite"] }            # plus MCP and SQLite
-opai-agents = { version = "0.3", default-features = false }                # core only, bring your own Model
+opai-agents = "0.4"                                                        # core + OpenAI
+opai-agents = { version = "0.4", features = ["providers", "tools", "guardrails"] }
+opai-agents = { version = "0.4", features = ["mcp", "sqlite"] }            # plus MCP and SQLite
+opai-agents = { version = "0.4", default-features = false }                # core only, bring your own Model
 ```
 
 Features add up; `providers` is what makes `zero_config_options` work with anything but OpenAI.
