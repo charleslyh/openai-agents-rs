@@ -121,8 +121,8 @@ plain struct (all fields public). Replace a whole group with its chain method
 | `tracing` | `options.tracing.include_task_and_turn_spans` |
 | `session_input_callback`, `session_settings` | `options.session_input_callback`, `options.session_settings` (not `options.session`, which is the session object itself). Both are plain fields, assigned directly. Both only take effect when `options.session` is set |
 | `nest_handoff_history`, `handoff_history_mapper`, `handoff_input_filter` | `options.handoff.nest_history`, `.history_mapper`, `.input_filter` |
-| `tool_not_found_behavior`, `tool_execution`, `tool_name_collision_policy` | `options.tools.not_found_behavior`, `.max_concurrency` (Python's `tool_execution` has one field; the wrapper is gone, X-042), `.name_collision_policy` |
-| `tool_error_formatter`, `output_guardrail_blocked_message` | `options.tools.error_formatter`, `.guardrail_blocked_message` |
+| `tool_not_found_behavior`, `tool_execution`, `tool_name_collision_policy` | `options.tool_options.not_found_behavior`, `.max_concurrency` (Python's `tool_execution` has one field; the wrapper is gone, X-042), `.name_collision_policy` |
+| `tool_error_formatter`, `output_guardrail_blocked_message` | `options.tool_options.error_formatter`, `.guardrail_blocked_message` |
 | `input_guardrails`, `output_guardrails` | `options.input_guardrails`, `options.output_guardrails` |
 | `context=` | `options.insert_context(value)` -- inserts into `options.extensions`, one typed value each (it also absorbed the former `context(..)`, which was a forward to the same insert) |
 

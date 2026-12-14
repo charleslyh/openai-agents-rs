@@ -63,7 +63,7 @@ Legend: **X** = out of scope (OpenAI-hosted) · **S** = supported · **P** = par
 | `@function_tool` / proc-macro | S | Full `schemars` schema; `Vec<T>`, nested structs, enums and `Option<T>` supported |
 | Tool context injection | S | Optional first `ToolContext` / `RunContextWrapper` parameter |
 | Parallel function tools | S | `join_all`; results ordered by model tool-call order |
-| `ToolExecutionConfig.max_function_tool_concurrency` | S | `options.tools.max_concurrency` (the one-field `ToolExecutionConfig` was folded in, X-042); slots free on completion, results keep call order (D-029) |
+| `ToolExecutionConfig.max_function_tool_concurrency` | S | `options.tool_options.max_concurrency` (the one-field `ToolExecutionConfig` was folded in, X-042); slots free on completion, results keep call order (D-029) |
 | `FunctionTool` `timeout_seconds` / `timeout_behavior` / `timeout_error_function` | S | `ToolTimeoutError` for `RaiseException`; parity-tested message (D-029) |
 | `failure_error_function` | P | Sync formatter or `raise_on_error`; default message sent to the model (B7) |
 | `tool_use_behavior` callable | P | Sync `ToolUseBehavior::Custom` |
