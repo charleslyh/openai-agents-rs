@@ -26,6 +26,7 @@ mod common;
 use common::print;
 
 use opai_agents::guardrails::{BlockedKeywords, Guard, MaxLength, PiiRedactor, PromptInjection};
+use opai_agents::tools::calculator;
 use opai_agents::{Agent, AgentsError, RunOptions, Runner};
 
 #[tokio::main]
@@ -35,7 +36,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .instructions("You help with billing questions. Answer in one short sentence.")
         .model(common::model()?)
         .model_settings(common::model_settings())
-        .tools(vec![opai_agents::tools::calculator()])
+        .tools(vec![calculator()])
         // `.input()` / `.output()` chooses which side of the model a guard watches.
         .input_guardrails(vec![
             MaxLength::chars(2_000)?.input(),

@@ -25,13 +25,13 @@ use common::stream::Printer;
 
 use std::sync::{Arc, Mutex};
 
-use opai_agents::{Agent, AsToolConfig, RunOptions, Runner};
+use opai_agents::{Agent, AsToolConfig, FunctionTool, Model, RunOptions, Runner};
 
 fn translator(
     language: &str,
-    model: &Arc<dyn opai_agents::Model>,
+    model: &Arc<dyn Model>,
     printer: &Arc<Mutex<Printer>>,
-) -> opai_agents::FunctionTool {
+) -> FunctionTool {
     let printer = Arc::clone(printer);
     let last_call = Arc::new(Mutex::new(String::new()));
     Agent::new(format!("{language}_translator"))

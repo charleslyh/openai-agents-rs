@@ -43,20 +43,17 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 use opai_agents::providers::{infer_preset, Capabilities, Provider, ProviderRegistry, PRESETS};
-use opai_agents::{Agent, ModelProvider, RunOptions, Runner, UserError};
+use opai_agents::{Agent, Model, ModelProvider, RunOptions, Runner, UserError};
 
 /// A provider that hands out the configured model, and says which name reached it.
 struct Tagged {
     tag: &'static str,
-    model: Arc<dyn opai_agents::Model>,
+    model: Arc<dyn Model>,
 }
 
 #[async_trait]
 impl ModelProvider for Tagged {
-    async fn get_model(
-        &self,
-        name: Option<&str>,
-    ) -> Result<Arc<dyn opai_agents::Model>, UserError> {
+    async fn get_model(&self, name: Option<&str>) -> Result<Arc<dyn Model>, UserError> {
         print::tag(self.tag, &format!("asked for {name:?}"));
         Ok(Arc::clone(&self.model))
     }
@@ -87,7 +84,7 @@ fn preset_table() -> String {
 }
 
 /// A registered provider that answers with the configured model under `tag`.
-fn tagged(model: &Arc<dyn opai_agents::Model>, tag: &'static str) -> Arc<dyn ModelProvider> {
+fn tagged(model: &Arc<dyn Model>, tag: &'static str) -> Arc<dyn ModelProvider> {
     Arc::new(Tagged {
         tag,
         model: Arc::clone(model),
