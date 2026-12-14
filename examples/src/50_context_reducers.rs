@@ -14,8 +14,9 @@
 //!   `why_free_steps_go_first` below shows what that saves, without paying for it twice to prove
 //!   it.
 //!
-//! These are small parts on purpose: `policy()` assembles three named, swappable strategies from
-//! them (`free_only`, `budget`, `balanced`), picked by one environment variable, `REDUCER_POLICY`.
+//! These are small parts on purpose: `active_policy()` assembles three named, swappable
+//! strategies from them (`free_only`, `budget`, `balanced`), picked by one environment variable,
+//! `REDUCER_POLICY`.
 //! Changing that one variable changes what every mounting point below does, with no other line
 //! touched -- that is the actual payoff of building a strategy from parts instead of one fixed
 //! algorithm. `04_compaction` shows the equivalent swap on its own axis: which `Summarizer` writes
@@ -104,33 +105,6 @@ impl ExchangeSelector for KeepSmallOnes {
     }
 }
 
-/// The three named policies this example offers, assembled from the same small parts. Picking one
-/// is the whole configuration surface for every mounting point below: nothing else about them
-/// changes when you swap `name`.
-fn policy(name: &str, summarizer: Arc<dyn Summarizer>) -> Arc<dyn ContextReducer> {
-    match name {
-        // Zero cost: shortens tool outputs, then keeps only the first and latest exchanges.
-        "free_only" => Arc::new(ChainReducer::new(vec![
-            Arc::new(ToolOutputTrimmer::new()),
-            Arc::new(HeadTail::new(1, 3)),
-        ])),
-        // Zero cost, different shape: your own rule instead of a fixed head/tail count.
-        "budget" => Arc::new(DropExchanges::new(KeepSmallOnes { max_tokens: 100 })),
-        // The free steps first, so Summarize (the one paid step) reads as little as possible.
-        _ => Arc::new(ChainReducer::new(vec![
-            Arc::new(ToolOutputTrimmer::new()),
-            Arc::new(HeadTail::new(1, 3)),
-            Arc::new(Summarize::new(summarizer).keep_recent_exchanges(2)),
-        ])),
-    }
-}
-
-/// `REDUCER_POLICY`, or `free_only` so a plain run of this example costs only the one model call
-/// `family_comparison` always makes.
-fn active_policy_name() -> String {
-    std::env::var("REDUCER_POLICY").unwrap_or_else(|_| "free_only".into())
-}
-
 fn show(label: &str, items: &[Value], report: &ReduceReport) {
     print::note(&format!(
         "{label:<22} items {:>2}  tokens {:>5} -> {:>5}  dropped exchanges {}  summarized {}",
@@ -190,8 +164,9 @@ async fn family_comparison(
     Ok(())
 }
 
-/// What the paid step in `policy("balanced", ..)` would read in each order -- proving "free steps
-/// first" without running `Summarize` twice to show it. Free: `Summarize` is never invoked here.
+/// What the paid step in `active_policy()`'s `"balanced"` arm would read in each order -- proving
+/// "free steps first" without running `Summarize` twice to show it. Free: `Summarize` is never
+/// invoked here.
 async fn why_free_steps_go_first(items: &[Value]) -> Result<(), AgentsError> {
     let counter = default_token_counter();
     let raw_tokens: usize = items.iter().map(|item| counter(item)).sum();
@@ -215,8 +190,41 @@ async fn why_free_steps_go_first(items: &[Value]) -> Result<(), AgentsError> {
     Ok(())
 }
 
-/// One real model call through `agent`, with `options` on top of `common::model_settings()`, and
-/// the item count that call's request actually carried (not a count computed ahead of time).
+/// The active policy: one of three named, swappable strategies assembled from the same small
+/// parts. Picking one, via `REDUCER_POLICY`, is the whole configuration surface for every
+/// mounting point below -- nothing else about them changes when you swap it. An unset or
+/// unrecognized value is `free_only`, so a plain run of this example costs only the one model
+/// call `family_comparison` already made above.
+fn active_policy(summarizer: Arc<dyn Summarizer>) -> (&'static str, Arc<dyn ContextReducer>) {
+    match std::env::var("REDUCER_POLICY").as_deref() {
+        // Zero cost, different shape: your own rule instead of a fixed head/tail count.
+        Ok("budget") => (
+            "budget",
+            Arc::new(DropExchanges::new(KeepSmallOnes { max_tokens: 100 })),
+        ),
+        // The free steps first, so Summarize (the one paid step) reads as little as possible.
+        Ok("balanced") => (
+            "balanced",
+            Arc::new(ChainReducer::new(vec![
+                Arc::new(ToolOutputTrimmer::new()),
+                Arc::new(HeadTail::new(1, 3)),
+                Arc::new(Summarize::new(summarizer).keep_recent_exchanges(2)),
+            ])),
+        ),
+        // Zero cost: shortens tool outputs, then keeps only the first and latest exchanges.
+        // Also the fallback for an unset or unrecognized REDUCER_POLICY.
+        _ => (
+            "free_only",
+            Arc::new(ChainReducer::new(vec![
+                Arc::new(ToolOutputTrimmer::new()),
+                Arc::new(HeadTail::new(1, 3)),
+            ])),
+        ),
+    }
+}
+
+/// One real model call through `agent` under `options`, returning the item count that call's
+/// request actually carried -- read back from the trace, not computed ahead of time.
 async fn sent_item_count(
     agent: &Agent,
     options: RunOptions,
@@ -316,9 +324,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     family_comparison(&items, Arc::clone(&summarizer)).await?;
     why_free_steps_go_first(&items).await?;
 
-    let policy_name = active_policy_name();
+    let (policy_name, active) = active_policy(summarizer);
     print::tag("policy", &format!("REDUCER_POLICY={policy_name}"));
-    let active = policy(&policy_name, summarizer);
 
     per_call_filter_in_a_real_run(&items, Arc::clone(&active)).await?;
     compaction_and_filter_together(&items, active).await?;
