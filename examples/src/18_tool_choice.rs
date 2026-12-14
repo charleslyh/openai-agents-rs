@@ -40,13 +40,6 @@ async fn submit_answer() -> String {
 
 type ExampleResult = Result<(), Box<dyn std::error::Error>>;
 
-fn forcing(choice: ToolChoice) -> ModelSettings {
-    ModelSettings {
-        tool_choice: Some(choice),
-        ..Default::default()
-    }
-}
-
 /// Pin one tool. Two tools are offered, yet the first call must be `lookup`; the choice is then
 /// reset (the default), so the second call is free and the model answers.
 async fn function_choice() -> ExampleResult {
@@ -57,7 +50,9 @@ async fn function_choice() -> ExampleResult {
     report(
         "tool_choice Function(\"lookup\"): this tool, first",
         (
-            agent.model_settings(forcing(ToolChoice::Function("lookup".into()))),
+            agent.model_settings(
+                ModelSettings::default().tool_choice(ToolChoice::Function("lookup".into())),
+            ),
             trace,
         ),
         RunOptions::new(),
@@ -75,7 +70,8 @@ async fn function_choice() -> ExampleResult {
 /// * `false`: it stays, so the model must call a tool every turn and only `max_turns` stops it.
 async fn required_choice(reset: bool) -> ExampleResult {
     let (agent, trace) = agent(LOOKUP_FIRST, vec![lookup()])?;
-    let mut agent = agent.model_settings(forcing(ToolChoice::Required));
+    let mut agent =
+        agent.model_settings(ModelSettings::default().tool_choice(ToolChoice::Required));
     agent.reset_tool_choice = reset;
     report(
         &format!("tool_choice Required, reset_tool_choice = {reset}"),

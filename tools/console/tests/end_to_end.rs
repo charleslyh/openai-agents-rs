@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use opai_agents::observability::{ConsoleLink, LinkConfig, TranscriptHub};
 use opai_agents::testing::{ItemHelpers, ModelStep, ScriptedModel};
 use opai_agents::tracing::set_trace_processors;
-use opai_agents::{Agent, FunctionTool, RunOptions, Runner};
+use opai_agents::{Agent, FunctionTool, RunOptions, Runner, TracingOptions};
 use opai_agents_console::server::{router, AppState};
 use opai_agents_console::store::{Store, StoreLimits, UNASSIGNED};
 use serde_json::{json, Value};
@@ -124,8 +124,9 @@ async fn a_real_run_arrives_as_one_run_with_its_spans_and_conversation() {
         .instructions("Use lookup.")
         .model(model)
         .tools(vec![lookup_tool()]);
-    let mut options = RunOptions::new().hooks(hub.recorder("run-e2e"));
-    options.tracing.workflow_name = Some("run-e2e".into());
+    let options = RunOptions::new()
+        .hooks(hub.recorder("run-e2e"))
+        .tracing(TracingOptions::default().workflow_name("run-e2e"));
     Runner::run(&agent, "metrics for Berlin?", options)
         .await
         .expect("run");

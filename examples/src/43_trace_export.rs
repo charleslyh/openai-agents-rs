@@ -34,7 +34,7 @@ use opai_agents::observability::{
     BatchedProcessor, EventSink, JsonlSink, Metrics, MetricsSink, Price, PriceTable,
 };
 use opai_agents::tracing::{set_trace_processors, TracingProcessor};
-use opai_agents::{function_tool, Agent, RunOptions, Runner};
+use opai_agents::{function_tool, Agent, RunOptions, Runner, TracingOptions};
 
 /// How many events may be waiting to be written before the queue starts dropping.
 const QUEUE_CAPACITY: usize = 1024;
@@ -67,11 +67,11 @@ async fn export_one_run(
     input: &str,
     processor: &BatchedProcessor,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let result = Runner::run(agent, input, {
-        let mut opts = RunOptions::new();
-        opts.tracing.workflow_name = Some("trace-export".into());
-        opts
-    })
+    let result = Runner::run(
+        agent,
+        input,
+        RunOptions::new().tracing(TracingOptions::default().workflow_name("trace-export")),
+    )
     .await?;
     print::run_items(&result);
     // The writer is behind: ask it to catch up before the process ends.

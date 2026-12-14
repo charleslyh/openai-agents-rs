@@ -34,7 +34,7 @@ use std::time::Duration;
 
 use opai_agents::observability::{ConsoleLink, LinkConfig, TranscriptHub};
 use opai_agents::tracing::set_trace_processors;
-use opai_agents::{function_tool, Agent, RunOptions, Runner};
+use opai_agents::{function_tool, Agent, RunOptions, Runner, TracingOptions};
 
 /// Get operations metrics for a city.
 #[function_tool]
@@ -73,8 +73,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     for (n, city) in ["Berlin", "Paris"].iter().enumerate() {
         // One id for both, so the console can join a run's spans with its conversation.
         let run_id = format!("example-{}-{n}", std::process::id());
-        let mut options = RunOptions::new().hooks(hub.recorder(run_id.clone()));
-        options.tracing.workflow_name = Some(run_id.clone());
+        let options = RunOptions::new()
+            .hooks(hub.recorder(run_id.clone()))
+            .tracing(TracingOptions::default().workflow_name(run_id.clone()));
         let input = format!("Give me the city metrics for {city}.");
         print::user(&input);
         let result = Runner::run(&agent, input, options).await?;

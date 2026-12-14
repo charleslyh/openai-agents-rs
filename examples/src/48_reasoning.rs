@@ -27,7 +27,9 @@ mod common;
 
 use common::print;
 
-use opai_agents::{Agent, Reasoning, ReasoningEffort, ReasoningSummary, RunOptions, Runner};
+use opai_agents::{
+    Agent, ModelSettings, Reasoning, ReasoningEffort, ReasoningSummary, RunOptions, Runner,
+};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -41,13 +43,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // `summary` asks for a readable summary of the thinking (OpenAI does not return the raw
     // chain of thought). Chat Completions has no such field and ignores it.
-    let options = RunOptions::new().model_settings(opai_agents::ModelSettings {
-        reasoning: Some(
+    let options = RunOptions::new().model_settings(
+        ModelSettings::default().reasoning(
             Reasoning::effort(ReasoningEffort::from(effort.as_str()))
                 .with_summary(ReasoningSummary::Auto),
         ),
-        ..Default::default()
-    });
+    );
 
     let input = "A bat and a ball cost $1.10 in total. The bat costs $1.00 more than the ball. \
                  How much does the ball cost?";

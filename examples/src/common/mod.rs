@@ -102,9 +102,7 @@ pub fn model_settings() -> ModelSettings {
 }
 
 fn model_settings_from(enabled: Option<&str>, effort: Option<&str>) -> ModelSettings {
-    let mut settings = ModelSettings::default();
-    settings.reasoning = reasoning(enabled, effort);
-    settings
+    ModelSettings::default().reasoning(reasoning(enabled, effort))
 }
 
 fn reasoning(enabled: Option<&str>, effort: Option<&str>) -> Option<Reasoning> {

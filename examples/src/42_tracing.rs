@@ -26,7 +26,7 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use opai_agents::tracing::{set_trace_processors, Span, SpanData, Trace, TracingProcessor};
-use opai_agents::{function_tool, Agent, RunOptions, Runner};
+use opai_agents::{function_tool, Agent, RunOptions, Runner, TracingOptions};
 
 /// Get operations metrics for a city.
 #[function_tool]
@@ -89,8 +89,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .tools(vec![get_city_metrics()]);
 
     // The workflow name groups runs of the same kind in a tracing UI.
-    let mut options = RunOptions::new();
-    options.tracing.workflow_name = Some("tracing-example".into());
+    let options =
+        RunOptions::new().tracing(TracingOptions::default().workflow_name("tracing-example"));
 
     let input = "Give me the city metrics for Berlin.";
     print::user(input);
