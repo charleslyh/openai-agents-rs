@@ -166,7 +166,7 @@ pub(crate) async fn format_tool_error(
     call_id: &str,
     default_message: String,
 ) -> String {
-    let Some(formatter) = &options.tools.error_formatter else {
+    let Some(formatter) = &options.tool_options.error_formatter else {
         return default_message;
     };
     formatter(ToolErrorFormatterArgs {
@@ -211,7 +211,7 @@ pub(crate) async fn plan_tool_calls(
         let Some(tool) = found else {
             // Python: `ModelBehaviorError("Tool X not found in agent Y")`, unless the run asks
             // for the error to be returned to the model.
-            if options.tools.not_found_behavior != ToolNotFoundBehavior::ReturnErrorToModel {
+            if options.tool_options.not_found_behavior != ToolNotFoundBehavior::ReturnErrorToModel {
                 return Err(ModelError::Behavior(format!(
                     "Tool {name} not found in agent {}",
                     agent.name

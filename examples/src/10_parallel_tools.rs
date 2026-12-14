@@ -2,7 +2,7 @@
 //!
 //! Shows the two settings that make several tool calls in one turn run at the same time:
 //! * `parallel_tool_calls` is a model setting: it lets the model request several calls at once.
-//! * `RunOptions::max_concurrency` is a runner setting: how many of those calls execute together.
+//! * `ToolOptions::max_concurrency` is a runner setting: how many of those calls execute together.
 //!
 //! Each tool sleeps 500 ms, so two overlapping calls take about 0.5 s instead of 1 s.
 //!
@@ -20,7 +20,7 @@ mod common;
 
 use common::print;
 
-use opai_agents::{function_tool, Agent, RunOptions, Runner};
+use opai_agents::{function_tool, Agent, ModelSettings, RunOptions, Runner, ToolOptions};
 
 /// Get the weather for one city.
 #[function_tool]
@@ -36,14 +36,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .model_settings(common::model_settings())
         .tools(vec![get_weather()]);
 
-    let mut options = RunOptions::new();
-    // Model side: allow several calls in one turn.
-    options.model_settings = Some(opai_agents::ModelSettings {
-        parallel_tool_calls: Some(true),
-        ..Default::default()
-    });
-    // Runner side: without this the calls would still run one after another.
-    options.tools.max_concurrency = Some(4);
+    let options = RunOptions::new()
+        // Model side: allow several calls in one turn.
+        .model_settings(ModelSettings::default().parallel_tool_calls(true))
+        // Runner side: without this the calls would still run one after another.
+        .tool_options(ToolOptions::default().max_concurrency(4));
 
     // Two cities invite two calls in the same turn.
     let input = "Compare the weather in Paris and Tokyo.";

@@ -240,7 +240,7 @@ async fn drive(app: Arc<AppState>, request: RunRequest, emit: Emitter) {
     options.tracing.workflow_name = Some(run_id.clone());
     options.model_settings = Some(settings.model_settings());
     if let Some(n) = settings.tool_concurrency {
-        options.tools.max_concurrency = Some(n);
+        options.tool_options.max_concurrency = Some(n);
     }
 
     let mut streamed = match start {

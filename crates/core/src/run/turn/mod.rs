@@ -45,9 +45,9 @@ use super::options::{OutputGuardrailBlockedMessage, RunOptions};
 /// Rust has no constructor to hook, so the run reports them as a [`UserError`] before doing any
 /// work. Separate from the loop because it reads only `options` and returns early.
 pub(crate) fn validate_run_options(options: &RunOptions) -> Result<Option<usize>, AgentsError> {
-    let max_tool_concurrency = options.tools.max_concurrency;
+    let max_tool_concurrency = options.tool_options.max_concurrency;
     if matches!(
-        &options.tools.guardrail_blocked_message,
+        &options.tool_options.guardrail_blocked_message,
         Some(OutputGuardrailBlockedMessage::Text(text)) if text.is_empty()
     ) {
         return Err(UserError::new("output_guardrail_blocked_message must be non-empty").into());

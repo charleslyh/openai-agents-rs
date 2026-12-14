@@ -163,7 +163,7 @@ pub(crate) async fn prepare_turn(
     let (enabled_tools, enabled_handoffs) = crate::run::tools::resolve_tool_name_collisions(
         agent.all_function_tools(context).await?,
         agent.enabled_handoffs(context).await,
-        options.tools.name_collision_policy,
+        options.tool_options.name_collision_policy,
     )?;
     for tool in &enabled_tools {
         crate::run::tools::validate_tool_timeout(tool)?;

@@ -23,6 +23,7 @@
 use std::future::Future;
 use std::sync::Arc;
 
+use opai_agents_macros::Setters;
 use tokio_util::sync::CancellationToken;
 
 use serde_json::Value;
@@ -113,7 +114,7 @@ pub(crate) fn resolve_blocked_message(
     context: &RunContextWrapper,
 ) -> String {
     let default = OUTPUT_GUARDRAIL_BLOCKED_TOOL_OUTPUT.to_string();
-    let resolved = match &options.tools.guardrail_blocked_message {
+    let resolved = match &options.tool_options.guardrail_blocked_message {
         None => return default,
         Some(OutputGuardrailBlockedMessage::Text(text)) => Some(text.clone()),
         Some(OutputGuardrailBlockedMessage::Formatter(format)) => {
@@ -227,20 +228,33 @@ pub enum ToolNotFoundBehavior {
 /// always allowed, `#[non_exhaustive]` only blocks literal construction).
 ///
 /// [`RunOptions::default()`] supplies the default turn limit and workflow name.
-#[derive(Clone)]
+#[derive(Clone, Setters)]
 #[non_exhaustive]
 pub struct RunOptions {
     /// Max turns before [`crate::error::MaxTurnsExceeded`].
+    #[setter]
     pub max_turns: Option<usize>,
     /// Override model for the whole run: an instance, or a name resolved by
     /// [`RunOptions::model_provider`] (Python: `RunConfig.model`).
+    ///
+    /// `#[setter(into)]`: the setter is named `model` (the field name would expose the internal
+    /// `_ref` suffix), and takes anything [`ModelRef`] converts from -- `&str`, `String`, or an
+    /// `Arc<dyn Model>`. [`ModelRef`] has `From<&str>`/`From<String>`/`From<Arc<dyn Model>>`, so
+    /// the default `Into<Option<ModelRef>>` form would reject `.model("gpt-4o")`.
+    #[setter(into, name = "model")]
     pub model_ref: Option<ModelRef>,
     /// Provider used to resolve string model names (Python: `RunConfig.model_provider`).
     ///
     /// When unset, names go through the default set with
     /// [`crate::set_default_model_provider_factory`].
+    ///
+    /// `#[setter(exact)]`: the setter takes `Option<Arc<dyn ModelProvider>>` exactly as written.
+    /// A generic `impl Into<..>` parameter would stop `Arc<ConcreteProvider>` from unsizing to the
+    /// trait object, so every call site would need an explicit `as` cast.
+    #[setter(exact)]
     pub model_provider: Option<Arc<dyn ModelProvider>>,
     /// Settings merged over the agent's own (Python: `RunConfig.model_settings`).
+    #[setter]
     pub model_settings: Option<ModelSettings>,
     /// Edit the model input just before each call (Python: `RunConfig.call_model_input_filter`).
     ///
@@ -250,6 +264,7 @@ pub struct RunOptions {
     ///
     /// This is the only request-rewriting hook: to compose several rewrites, chain them inside the
     /// one closure (each step reads the previous step's output).
+    #[setter]
     pub model_input_filter: Option<CallModelInputFilter>,
     /// Whether reasoning item ids are kept in the input the runner builds, wherever a run's items
     /// become the next model input: the next turn of this same run, `RunResult::to_input_list()`
@@ -257,12 +272,19 @@ pub struct RunOptions {
     /// (Python: `RunConfig.reasoning_item_id_policy`; default `true`, matching Python's default).
     pub keep_reasoning_id: bool,
     /// Trace naming, ids and sensitive-data policy.
+    #[setter]
     pub tracing: TracingOptions,
     /// Conversation memory (Python: `Runner.run(session=...)`).
     ///
     /// History is prepended to a fresh run's input. When the run finishes (not when it pauses
     /// for approval, and not on error) its input and new items are appended. After an approval
     /// pause, pass the same session to [`crate::run::Runner::run_state`] so the resumed run is saved.
+    ///
+    /// `#[setter(some)]`: the setter takes `Arc<dyn Session>` and stores `Some(..)`, so
+    /// `.session(Arc::clone(&session))` and `.session(Arc::new(InMemorySession::..))` both work
+    /// (the second through unsizing coercion, which a generic `impl Into<..>` parameter would
+    /// disable). Clearing is `options.session = None`.
+    #[setter(some)]
     pub session: Option<Arc<dyn Session>>,
     /// Merge the session's stored history with the new input (Python:
     /// `RunConfig.session_input_callback`).
@@ -275,12 +297,28 @@ pub struct RunOptions {
     /// [`RunOptions::session`].
     pub session_settings: Option<SessionSettings>,
     /// What a handoff passes on.
+    #[setter]
     pub handoff: HandoffOptions,
     /// How tool calls are executed and reported.
-    pub tools: ToolOptions,
+    ///
+    /// Named `tool_options`, not the bare `tools` [`Agent::tools`](crate::agent::Agent::tools)
+    /// uses: that field is the tool list itself (`Vec<FunctionTool>`), this one is execution
+    /// policy (concurrency, name-collision handling, error formatting) -- same word, unrelated
+    /// shape, so `.tools(x)` on one or the other would read the same while meaning something
+    /// different.
+    #[setter]
+    pub tool_options: ToolOptions,
     /// Input guardrails applied to the run (Python: `RunConfig.input_guardrails`).
+    ///
+    /// `#[setter(push, name = "input_guardrail")]`: the chain method appends one guardrail (the
+    /// singular name says so); replacing the whole list is field assignment.
+    #[setter(push, name = "input_guardrail")]
     pub input_guardrails: Vec<InputGuardrail>,
     /// Output guardrails applied to the run (Python: `RunConfig.output_guardrails`).
+    ///
+    /// `#[setter(push, name = "output_guardrail")]`, the mirror of
+    /// [`RunOptions::input_guardrail`].
+    #[setter(push, name = "output_guardrail")]
     pub output_guardrails: Vec<OutputGuardrail>,
     /// Typed business data, one value per type (Rust-only; see [`Extensions`]).
     ///
@@ -288,6 +326,9 @@ pub struct RunOptions {
     /// concrete type; there is no separate storage.
     pub extensions: Extensions,
     /// Run-level lifecycle hooks (Python: `Runner.run(hooks=...)`).
+    ///
+    /// `#[setter(some)]`, for the same unsizing reason as [`RunOptions::session`].
+    #[setter(some)]
     pub hooks: Option<Arc<dyn RunHooks>>,
     /// Handlers that turn run errors into a final output (Python: `error_handlers=`).
     pub error_handlers: RunErrorHandlers,
@@ -299,6 +340,7 @@ pub struct RunOptions {
     pub conversation_id: Option<String>,
     /// The environment this run executes in: default provider, tracing switch and processors,
     /// handoff history markers. `None` uses [`Runtime::global()`].
+    #[setter]
     pub runtime: Option<Runtime>,
     /// Cancels the run when triggered. Tools see a child of it
     /// ([`ToolContext::cancellation`](crate::ToolContext::cancellation)).
@@ -309,6 +351,7 @@ pub struct RunOptions {
     /// the run returns `Ok` with [`RunResult::status`](crate::result::RunResult::status) set to
     /// [`RunStatus::Cancelled`](crate::result::RunStatus::Cancelled). Agents used as tools share
     /// the token.
+    #[setter(name = "cancellation_token")]
     pub cancellation: Option<CancellationToken>,
 }
 
@@ -329,7 +372,7 @@ impl Default for RunOptions {
             session_input_callback: None,
             session_settings: None,
             handoff: HandoffOptions::default(),
-            tools: ToolOptions::default(),
+            tool_options: ToolOptions::default(),
             input_guardrails: Vec::new(),
             output_guardrails: Vec::new(),
             extensions: Extensions::new(),
@@ -362,128 +405,13 @@ impl RunOptions {
         self
     }
 
-    /// Let `token` cancel the run, cooperatively.
-    ///
-    /// See [`RunOptions::cancellation`] for what a cancelled run does.
-    #[must_use]
-    pub fn cancellation_token(mut self, token: CancellationToken) -> Self {
-        self.cancellation = Some(token);
-        self
-    }
-
-    /// Run on `runtime` instead of [`Runtime::global()`] (Rust-only, X-022).
-    ///
-    /// The run takes its default model provider, tracing switch and processors, and handoff
-    /// history markers from `runtime`, so two runs on two runtimes share no state. An explicit
-    /// [`RunOptions::model_provider`] still wins over the runtime's provider.
-    #[must_use]
-    pub fn runtime(mut self, runtime: Runtime) -> Self {
-        self.runtime = Some(runtime);
-        self
-    }
-
-    /// Stop with [`crate::error::MaxTurnsExceeded`] after `turns` turns.
-    #[must_use]
-    pub fn max_turns(mut self, turns: usize) -> Self {
-        self.max_turns = Some(turns);
-        self
-    }
-
     /// Remove the turn limit (Python: `max_turns=None`).
+    ///
+    /// The derived `max_turns(..)` writes `Some(turns)`; this is the only way to say "no limit"
+    /// and it names the state instead of passing `None` through a `usize` setter.
     #[must_use]
     pub fn unlimited_turns(mut self) -> Self {
         self.max_turns = None;
-        self
-    }
-
-    /// Run `model` (an instance or a name) instead of each agent's own.
-    #[must_use]
-    pub fn model(mut self, model: impl Into<ModelRef>) -> Self {
-        self.model_ref = Some(model.into());
-        self
-    }
-
-    /// Merge `settings` over the agent's model settings.
-    #[must_use]
-    pub fn model_settings(mut self, settings: ModelSettings) -> Self {
-        self.model_settings = Some(settings);
-        self
-    }
-
-    /// The provider that resolves model names for this run (Python: `run_config.model_provider`).
-    ///
-    /// `None` leaves the name to whatever the [`crate::Runtime`] is configured with, which is the
-    /// usual case; set it to send a run to a specific provider.
-    #[must_use]
-    pub fn model_provider(mut self, provider: Option<std::sync::Arc<dyn ModelProvider>>) -> Self {
-        self.model_provider = provider;
-        self
-    }
-
-    /// Install an already-built [`CallModelInputFilter`] (e.g. the output of
-    /// [`crate::reducer_filter`], [`crate::context::input_filter`], or a capability's
-    /// `into_filter`).
-    ///
-    /// One method, taking the built filter, mirroring [`HandoffOptions::input_filter`]. A closure
-    /// is turned into a `CallModelInputFilter` by the free functions that already do that
-    /// ([`crate::context::input_filter`] for a synchronous rewrite, [`crate::reducer_filter`] for a
-    /// [`ContextReducer`](crate::reducer::ContextReducer)), not by a second setter here.
-    #[must_use]
-    pub fn model_input_filter(mut self, filter: CallModelInputFilter) -> Self {
-        self.model_input_filter = Some(filter);
-        self
-    }
-
-    /// Set the tracing configuration for this run.
-    ///
-    /// `options.tracing(TracingOptions::default().workflow_name("support"))` replaces the whole
-    /// tracing config. Use direct field assignment (`options.tracing.workflow_name = ..`) for a
-    /// single field.
-    #[must_use]
-    pub fn tracing(mut self, tracing: TracingOptions) -> Self {
-        self.tracing = tracing;
-        self
-    }
-
-    /// Set the handoff configuration for this run.
-    #[must_use]
-    pub fn handoff(mut self, handoff: HandoffOptions) -> Self {
-        self.handoff = handoff;
-        self
-    }
-
-    /// Set the tool execution configuration for this run.
-    #[must_use]
-    pub fn tools(mut self, tools: ToolOptions) -> Self {
-        self.tools = tools;
-        self
-    }
-
-    /// Conversation memory for the run.
-    #[must_use]
-    pub fn session(mut self, session: Arc<dyn Session>) -> Self {
-        self.session = Some(session);
-        self
-    }
-
-    /// Add an input guardrail for the whole run.
-    #[must_use]
-    pub fn input_guardrail(mut self, guardrail: InputGuardrail) -> Self {
-        self.input_guardrails.push(guardrail);
-        self
-    }
-
-    /// Add an output guardrail for the whole run.
-    #[must_use]
-    pub fn output_guardrail(mut self, guardrail: OutputGuardrail) -> Self {
-        self.output_guardrails.push(guardrail);
-        self
-    }
-
-    /// Run-level lifecycle hooks.
-    #[must_use]
-    pub fn hooks(mut self, hooks: Arc<dyn RunHooks>) -> Self {
-        self.hooks = Some(hooks);
         self
     }
 
@@ -515,7 +443,7 @@ impl std::fmt::Debug for RunOptions {
             )
             .field("session_settings", &self.session_settings)
             .field("handoff", &self.handoff)
-            .field("tools", &self.tools)
+            .field("tool_options", &self.tool_options)
             .field("input_guardrails", &self.input_guardrails.len())
             .field("output_guardrails", &self.output_guardrails.len())
             .field("extensions", &self.extensions)
@@ -540,30 +468,6 @@ impl std::fmt::Debug for RunOptions {
     }
 }
 
-/// Generates consuming setters that store `Some(value)` or the value itself.
-macro_rules! setters {
-    ($($(#[$meta:meta])* $name:ident($ty:ty) => $field:ident;)*) => {
-        $(
-            $(#[$meta])*
-            #[must_use]
-            pub fn $name(mut self, value: $ty) -> Self {
-                self.$field = value;
-                self
-            }
-        )*
-    };
-    ($($(#[$meta:meta])* $name:ident($ty:ty) => Some($field:ident);)*) => {
-        $(
-            $(#[$meta])*
-            #[must_use]
-            pub fn $name(mut self, value: $ty) -> Self {
-                self.$field = Some(value);
-                self
-            }
-        )*
-    };
-}
-
 fn flag<T>(slot: &Option<T>) -> &'static str {
     if slot.is_some() {
         "set"
@@ -574,7 +478,8 @@ fn flag<T>(slot: &Option<T>) -> &'static str {
 
 /// How the run is traced (Python: `RunConfig.tracing_disabled`, `workflow_name`, `trace_id`,
 /// `group_id`, `trace_metadata`, `trace_include_sensitive_data`, `tracing`).
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Setters)]
+#[setters(all)]
 pub struct TracingOptions {
     /// Override this run's tracing switch (Python: `RunConfig.tracing_disabled`).
     ///
@@ -583,10 +488,22 @@ pub struct TracingOptions {
     /// run only. See [`TracingOptions::disabled_override`].
     pub disabled: Option<bool>,
     /// Workflow name for the root trace.
+    ///
+    /// `#[setter(into)]`: `.workflow_name("x")` takes a bare `&str` directly, where the default
+    /// `Option<T>` form would need `.workflow_name("x".to_string())`
+    /// (`Option<String>: From<&str>` does not exist). The trade-off is that `.workflow_name(None)`
+    /// does not compile; `options.workflow_name = None` still works, the field is `pub`.
+    #[setter(into)]
     pub workflow_name: Option<String>,
     /// Reuse this trace id instead of generating one (Python: `RunConfig.trace_id`).
+    ///
+    /// `#[setter(into)]` for the same reason as [`TracingOptions::workflow_name`].
+    #[setter(into)]
     pub trace_id: Option<String>,
     /// Grouping identifier for the trace, e.g. a chat thread id (Python: `RunConfig.group_id`).
+    ///
+    /// `#[setter(into)]` for the same reason as [`TracingOptions::workflow_name`].
+    #[setter(into)]
     pub group_id: Option<String>,
     /// Extra metadata attached to the trace (Python: `RunConfig.trace_metadata`).
     pub metadata: Option<Value>,
@@ -618,41 +535,6 @@ impl TracingOptions {
         Self::default()
     }
 
-    /// Name the root trace.
-    #[must_use]
-    pub fn workflow_name(mut self, name: impl Into<String>) -> Self {
-        self.workflow_name = Some(name.into());
-        self
-    }
-
-    /// Reuse `id` as the trace id.
-    #[must_use]
-    pub fn trace_id(mut self, id: impl Into<String>) -> Self {
-        self.trace_id = Some(id.into());
-        self
-    }
-
-    /// Group related traces, e.g. by chat thread.
-    #[must_use]
-    pub fn group_id(mut self, id: impl Into<String>) -> Self {
-        self.group_id = Some(id.into());
-        self
-    }
-
-    setters! {
-        /// Allow or forbid recording tool and model payloads.
-        include_sensitive_data(bool) => include_sensitive_data;
-    }
-
-    setters! {
-        /// Override this run's tracing switch; `None` reverts to inheriting the `Runtime`'s own.
-        disabled(bool) => Some(disabled);
-        /// Attach extra metadata to the trace.
-        metadata(Value) => Some(metadata);
-        /// Wrap the run in a task span and each turn in a turn span (default: on).
-        include_task_and_turn_spans(bool) => Some(include_task_and_turn_spans);
-    }
-
     /// This run's own tracing-disabled override, or `false` (no override) when unset.
     ///
     /// This is *not* "is tracing disabled for this run" -- the `Runtime` this run executes on can
@@ -673,7 +555,8 @@ impl TracingOptions {
 
 /// What a handoff passes on (Python: `RunConfig.nest_handoff_history`,
 /// `handoff_history_mapper`, `handoff_input_filter`).
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Setters)]
+#[setters(all)]
 pub struct HandoffOptions {
     /// Compact earlier history into summary messages when handing off
     /// (Python: `RunConfig.nest_handoff_history`, opt-in, default false).
@@ -690,18 +573,6 @@ impl HandoffOptions {
     pub fn new() -> Self {
         Self::default()
     }
-
-    setters! {
-        /// Compact earlier history into summary messages when handing off.
-        nest_history(bool) => nest_history;
-    }
-
-    setters! {
-        /// Map the nested history with `mapper`.
-        history_mapper(HandoffHistoryMapper) => Some(history_mapper);
-        /// Filter the input of every handoff that has no filter of its own.
-        input_filter(HandoffInputFilter) => Some(input_filter);
-    }
 }
 
 impl std::fmt::Debug for HandoffOptions {
@@ -717,7 +588,8 @@ impl std::fmt::Debug for HandoffOptions {
 /// How tool calls are executed and reported (Python: `RunConfig.tool_not_found_behavior`,
 /// `tool_execution` (its only field folded in as [`ToolOptions::max_concurrency`]),
 /// `tool_name_collision_policy`, `tool_error_formatter`, `output_guardrail_blocked_message`).
-#[derive(Clone, Default)]
+#[derive(Clone, Default, Setters)]
+#[setters(all)]
 pub struct ToolOptions {
     /// Behavior when the model calls an unknown tool (Python: `RunConfig.tool_not_found_behavior`).
     pub not_found_behavior: ToolNotFoundBehavior,
@@ -732,6 +604,11 @@ pub struct ToolOptions {
     pub name_collision_policy: ToolNameCollisionPolicy,
     /// Customize approval-rejection and tool-not-found messages
     /// (Python: `RunConfig.tool_error_formatter`).
+    ///
+    /// Has its own hand-written setter below, taking an async closure and wrapping it into the
+    /// `Arc<dyn Fn>` the field actually stores; the derived setter would take the already-wrapped
+    /// `ToolErrorFormatter` directly, which is one extra step for every caller.
+    #[setter(skip)]
     pub error_formatter: Option<ToolErrorFormatter>,
     /// Placeholder shown instead of a tool output that an output guardrail rejected
     /// (Python: `RunConfig.output_guardrail_blocked_message`).
@@ -742,25 +619,6 @@ impl ToolOptions {
     /// Group with the defaults.
     pub fn new() -> Self {
         Self::default()
-    }
-
-    setters! {
-        /// Choose what happens when the model calls an unknown tool.
-        not_found_behavior(ToolNotFoundBehavior) => not_found_behavior;
-        /// Choose how tool and handoff name collisions are handled.
-        name_collision_policy(ToolNameCollisionPolicy) => name_collision_policy;
-    }
-
-    /// Run at most `max` tool calls of one turn at once. Must be at least 1.
-    #[must_use]
-    pub fn max_concurrency(mut self, max: usize) -> Self {
-        self.max_concurrency = Some(max);
-        self
-    }
-
-    setters! {
-        /// Replace the placeholder for a tool output an output guardrail rejected.
-        guardrail_blocked_message(OutputGuardrailBlockedMessage) => Some(guardrail_blocked_message);
     }
 
     /// Install a [`ToolErrorFormatter`] from an async closure.
@@ -784,5 +642,85 @@ impl std::fmt::Debug for ToolOptions {
             .field("error_formatter", &flag(&self.error_formatter))
             .field("guardrail_blocked_message", &self.guardrail_blocked_message)
             .finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `#[setter(into)]` on `Option<String>` takes `impl Into<String>`, so a `&str` literal works
+    /// directly. The default `Option<T>` form would need `.to_string()`, because
+    /// `Option<String>: From<&str>` does not exist.
+    #[test]
+    fn setter_into_accepts_a_bare_str() {
+        let t = TracingOptions::default().workflow_name("support");
+        assert_eq!(t.workflow_name.as_deref(), Some("support"));
+
+        // Anything else that converts into `String` works too, e.g. an owned value.
+        let t = TracingOptions::default().trace_id(String::from("t-1"));
+        assert_eq!(t.trace_id.as_deref(), Some("t-1"));
+    }
+
+    /// The trade-off of `#[setter(into)]`: no `None`. Clearing is still possible, the field is
+    /// `pub`; this test pins that the field assignment path stays open.
+    #[test]
+    fn setter_into_fields_still_clear_by_assignment() {
+        let mut t = TracingOptions::default().workflow_name("support");
+        t.workflow_name = None;
+        assert_eq!(t.workflow_name, None);
+    }
+
+    /// `model` is derived from `model_ref` via `#[setter(into, name = "model")]`: the method keeps
+    /// its short name, and accepts every shape `ModelRef` converts from.
+    #[test]
+    fn model_accepts_a_name_or_an_instance() {
+        let options = RunOptions::new().model("gpt-4o");
+        assert!(options.model_ref.is_some());
+
+        let options = RunOptions::new().model(String::from("gpt-4o"));
+        assert!(options.model_ref.is_some());
+    }
+
+    /// `#[setter(push)]` appends one element; the whole vector is still replaced by field
+    /// assignment. Both guardrail fields use it, under the singular method name.
+    #[test]
+    fn push_setters_append_instead_of_replacing() {
+        let allow = |name: &'static str| {
+            crate::guardrail::input_guardrail(name, |_ctx, _agent, _input| async move {
+                crate::guardrail::GuardrailFunctionOutput::pass(serde_json::Value::Null)
+            })
+        };
+        let options = RunOptions::new()
+            .input_guardrail(allow("first"))
+            .input_guardrail(allow("second"));
+        assert_eq!(options.input_guardrails.len(), 2);
+    }
+
+    /// `#[setter(some)]` takes the inner type, so a bare `Arc<dyn Trait>` is accepted and the
+    /// caller does not write `Some`. `None` cannot go through this method; the field is `pub`.
+    #[test]
+    fn some_setter_takes_a_bare_trait_object() {
+        // `shared()` hands back `Arc<InMemorySession>`, a concrete type: the setter accepts it
+        // through unsizing coercion, which is exactly what a generic parameter would break.
+        let options = RunOptions::new().session(crate::memory::InMemorySession::shared("s"));
+        assert!(options.session.is_some());
+    }
+
+    /// `tool_options` is the name; the bare `tools` belongs to `Agent` and holds a different
+    /// thing, so the two must not both be reachable under that word.
+    #[test]
+    fn tool_options_keeps_its_own_name() {
+        let options = RunOptions::new().tool_options(ToolOptions::default().max_concurrency(4));
+        assert_eq!(options.tool_options.max_concurrency, Some(4));
+    }
+
+    /// `unlimited_turns` stays hand-written: the derived `max_turns(..)` cannot express "no
+    /// limit", since it takes a `usize` and wraps it in `Some`.
+    #[test]
+    fn unlimited_turns_clears_the_limit() {
+        let options = RunOptions::new().max_turns(3);
+        assert_eq!(options.max_turns, Some(3));
+        assert_eq!(options.unlimited_turns().max_turns, None);
     }
 }

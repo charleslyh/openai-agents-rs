@@ -218,7 +218,7 @@ async fn unknown_tool_can_return_error_to_model() {
     ]));
     let agent = Agent::new("a").model(model);
     let mut options = RunOptions::default();
-    options.tools.not_found_behavior = ToolNotFoundBehavior::ReturnErrorToModel;
+    options.tool_options.not_found_behavior = ToolNotFoundBehavior::ReturnErrorToModel;
     let result = Runner::run(&agent, "go", options).await.expect("run");
     assert_eq!(result.final_output_as_str(), Some("fine"));
     let outputs = tool_output_texts(&result.new_items);
@@ -630,7 +630,7 @@ async fn tool_error_formatter_rewrites_default_messages() {
         ]));
         let agent = Agent::new("a").model(model).tools(vec![dangerous()]);
         let mut options = RunOptions::default();
-        options.tools = formatter_config();
+        options.tool_options = formatter_config();
         let first = Runner::run(&agent, "go", options.clone())
             .await
             .expect("run");
@@ -650,7 +650,7 @@ async fn tool_error_formatter_rewrites_default_messages() {
     ]));
     let agent = Agent::new("a").model(model);
     let mut options = RunOptions::default();
-    options.tools = formatter_config();
+    options.tool_options = formatter_config();
     let result = Runner::run(&agent, "go", options).await.expect("run");
     assert_eq!(
         tool_output_texts(&result.new_items),
@@ -692,7 +692,7 @@ async fn tool_name_collision_policy() {
         ItemHelpers::text_message("ok"),
     )]));
     let mut options = RunOptions::default();
-    options.tools.name_collision_policy = ToolNameCollisionPolicy::Error;
+    options.tool_options.name_collision_policy = ToolNameCollisionPolicy::Error;
     let err = Runner::run(&build(model.clone()), "hi", options)
         .await
         .unwrap_err();
@@ -937,7 +937,7 @@ async fn max_concurrency_limits_parallelism() {
             .model(model)
             .tools(vec![slow("a"), slow("b"), slow("c")]);
         let mut options = RunOptions::default();
-        options.tools.max_concurrency = limit;
+        options.tool_options.max_concurrency = limit;
         async move { Runner::run(&agent, "go", options).await }
     };
 
@@ -1358,7 +1358,7 @@ async fn output_guardrail_blocked_message_replaces_tool_output() {
             .tool_use_behavior(ToolUseBehavior::StopOnFirstTool)
             .output_guardrails(vec![trip()]);
         let mut options = RunOptions::default();
-        options.tools.guardrail_blocked_message = message;
+        options.tool_options.guardrail_blocked_message = message;
         match Runner::run(&agent, "go", options).await {
             Err(AgentsError::OutputGuardrailTripwire(t)) => t.result,
             other => panic!("expected a tripwire, got {other:?}"),
@@ -1416,7 +1416,7 @@ async fn output_guardrail_blocked_message_replaces_tool_output() {
     assert_eq!(r.output.output_info, json!("details"));
 
     let mut options = RunOptions::default();
-    options.tools.guardrail_blocked_message =
+    options.tool_options.guardrail_blocked_message =
         Some(OutputGuardrailBlockedMessage::Text(String::new()));
     let agent = Agent::new("a").model(Arc::new(ScriptedModel::new([])));
     assert!(matches!(
@@ -1673,7 +1673,7 @@ async fn blocked_tool_output_is_withheld_from_the_session_too() {
         let session = InMemorySession::shared("s");
         let mut options = RunOptions::default();
         options.session = Some(session.clone());
-        options.tools.guardrail_blocked_message = message;
+        options.tool_options.guardrail_blocked_message = message;
         assert!(matches!(
             Runner::run(&agent, "go", options).await,
             Err(AgentsError::OutputGuardrailTripwire(_))

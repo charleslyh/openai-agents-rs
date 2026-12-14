@@ -467,13 +467,13 @@ fn run_options_chain_sets_model_knobs_in_one_line() {
         ..Default::default()
     });
     options.tracing.workflow_name = Some("chain".into());
-    options.tools.max_concurrency = Some(4);
+    options.tool_options.max_concurrency = Some(4);
     let settings = options.model_settings.as_ref().expect("settings");
     assert_eq!(options.max_turns, Some(3));
     assert_eq!(settings.temperature, Some(0.2));
     assert_eq!(settings.max_tokens, Some(64));
     assert_eq!(options.tracing.workflow_name.as_deref(), Some("chain"));
-    assert_eq!(options.tools.max_concurrency, Some(4));
+    assert_eq!(options.tool_options.max_concurrency, Some(4));
 
     // A whole settings value replaces them.
     let options = options.model_settings(ModelSettings::default());

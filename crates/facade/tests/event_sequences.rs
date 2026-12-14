@@ -249,7 +249,7 @@ async fn a_call_that_never_started_gets_a_cancelled_output_in_order() {
         .model(model)
         .tools(vec![tool("a"), tool("b")]);
     let mut options = RunOptions::new().cancellation_token(token);
-    options.tools.max_concurrency = Some(1);
+    options.tool_options.max_concurrency = Some(1);
 
     let (events, cancelled) = collect(&agent, options).await;
 

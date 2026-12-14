@@ -134,7 +134,7 @@ async fn calls_that_never_started_get_a_cancelled_output() {
         .model(model)
         .tools(vec![tool("a"), tool("b")]);
     let mut options = RunOptions::new().cancellation_token(token);
-    options.tools.max_concurrency = Some(1);
+    options.tool_options.max_concurrency = Some(1);
 
     let result = Runner::run(&agent, "go", options)
         .await
