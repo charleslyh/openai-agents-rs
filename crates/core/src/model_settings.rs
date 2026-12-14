@@ -4,6 +4,7 @@
 //! `truncation` and `verbosity` are typed enums because Rust callers get no benefit from
 //! untyped strings; every other setting maps one-to-one onto the provider request.
 
+use opai_agents_macros::Setters;
 use serde::de::Deserializer;
 use serde::ser::Serializer;
 use serde::{Deserialize, Serialize};
@@ -296,7 +297,12 @@ impl TryFrom<Value> for Reasoning {
 }
 
 /// Tunable parameters forwarded to the model provider.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+///
+/// Build one by chaining: `ModelSettings::new().temperature(0.2).max_tokens(64)`. Every field is
+/// public, so `settings.temperature = None` also works; the setters exist so a whole settings
+/// value stays one expression when it is passed to `RunOptions::model_settings`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, Setters)]
+#[setters(all)]
 pub struct ModelSettings {
     /// Sampling temperature.
     pub temperature: Option<f32>,
@@ -478,6 +484,124 @@ pub fn get_default_model_settings() -> ModelSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // `#[setters(all)]`: every field gets a setter, `#[setter(skip)]` opts out, and
+    // `#[setter(name = "..")]` renames one. The struct exists only to pin the macro's two modes;
+    // compilation itself is most of the assertion.
+    #[derive(Setters)]
+    #[setters(all)]
+    struct AllMode {
+        /// A plain field.
+        pub plain: Option<u8>,
+        /// An owned value, not an Option.
+        pub required: u8,
+        /// Renamed setter.
+        #[setter(name = "renamed_setter")]
+        pub original: Option<u8>,
+        /// Skipped: no setter is generated for this field.
+        #[setter(skip)]
+        pub skipped: u8,
+    }
+
+    // `#[setters(only)]` (the default): a field needs `#[setter]` to get one.
+    #[derive(Setters)]
+    #[setters(only)]
+    struct OnlyMode {
+        /// Has a setter.
+        #[setter]
+        pub included: Option<u8>,
+        /// No attribute, so no setter.
+        pub excluded: u8,
+    }
+
+    #[test]
+    fn all_mode_generates_a_setter_for_every_field() {
+        let v = AllMode {
+            plain: None,
+            required: 0,
+            original: None,
+            skipped: 0,
+        };
+        // `plain` had no attribute at all: in `all` mode that is still a setter.
+        let v = v.plain(7).required(3);
+        assert_eq!(v.plain, Some(7));
+        assert_eq!(v.required, 3);
+        // `None` still clears, so the mode does not change the parameter shape.
+        assert_eq!(v.plain(None).plain, None);
+    }
+
+    #[test]
+    fn all_mode_honours_skip_and_name() {
+        let v = AllMode {
+            plain: None,
+            required: 0,
+            original: None,
+            skipped: 0,
+        };
+        // Renamed setter works under its new name, still writing the original field.
+        let v = v.renamed_setter(5);
+        assert_eq!(v.original, Some(5));
+        // `skipped` keeps its value untouched by every setter in the chain.
+        assert_eq!(v.plain(1).skipped, 0);
+    }
+
+    #[test]
+    fn only_mode_generates_setters_only_for_annotated_fields() {
+        let v = OnlyMode {
+            included: None,
+            excluded: 0,
+        };
+        let v = v.included(9);
+        assert_eq!(v.included, Some(9));
+        // `excluded` has no setter; reading it proves it is still a normal public field.
+        assert_eq!(v.excluded, 0);
+    }
+
+    /// The three shapes a `#[setter]` on an `Option<T>` field must accept: a bare value, an
+    /// explicit `Some`, and `None` to clear. `Option<T>: From<T>` supplies the first; `None`
+    /// infers its type from the `impl Into<Option<T>>` bound.
+    #[test]
+    fn setters_accept_a_bare_value_some_and_none() {
+        let s = ModelSettings::default().temperature(0.2).max_tokens(64);
+        assert_eq!(s.temperature, Some(0.2));
+        assert_eq!(s.max_tokens, Some(64));
+
+        let s = ModelSettings::default()
+            .temperature(Some(0.2))
+            .max_tokens(Some(64));
+        assert_eq!(s.temperature, Some(0.2));
+        assert_eq!(s.max_tokens, Some(64));
+
+        // `None` clears the field: the setter would be useless for `merge` semantics otherwise.
+        let s = ModelSettings::default().temperature(0.2).temperature(None);
+        assert_eq!(s.temperature, None);
+    }
+
+    /// Chaining one setter per field is the point: a whole settings value stays one expression.
+    #[test]
+    fn setters_chain_without_naming_the_struct_again() {
+        let s = ModelSettings::default()
+            .temperature(0.1)
+            .top_p(0.9)
+            .max_tokens(128)
+            .store(true)
+            .include_usage(true);
+        assert_eq!(s.temperature, Some(0.1));
+        assert_eq!(s.top_p, Some(0.9));
+        assert_eq!(s.max_tokens, Some(128));
+        assert_eq!(s.store, Some(true));
+        assert_eq!(s.include_usage, Some(true));
+    }
+
+    /// `Option<String>` fields cannot take a `&str`: `Option<String>: From<&str>` does not exist.
+    /// The `&str` form is a documented limitation rather than a bug, so it is pinned here.
+    #[test]
+    fn string_fields_take_an_owned_value() {
+        let mut metadata = Map::new();
+        metadata.insert("team".into(), Value::from("payments"));
+        let s = ModelSettings::default().metadata(metadata.clone());
+        assert_eq!(s.metadata, Some(metadata));
+    }
 
     fn map(pairs: &[(&str, Value)]) -> Map<String, Value> {
         pairs

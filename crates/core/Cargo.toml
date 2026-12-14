@@ -27,6 +27,11 @@ reducer-contract = []
 [dependencies]
 async-trait = { workspace = true }
 futures = { workspace = true }
+# `#[derive(Setters)]`: generates chain setters from `#[setter]` field attributes, so a field and
+# its setter are declared once instead of in two places the compiler cannot cross-check. A proc
+# macro cannot live in this crate and cannot depend on it; the dependency runs one way only
+# (macros -> syn/quote, never macros -> core).
+opai-agents-macros = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
