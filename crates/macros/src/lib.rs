@@ -1,5 +1,7 @@
-//! `#[function_tool]` attribute macro and `#[derive(ToolMeta)]` for opai-agents.
+//! `#[function_tool]` attribute macro, `#[derive(ToolMeta)]` and `#[derive(Setters)]` for
+//! opai-agents.
 
+mod setters;
 mod tool_meta;
 
 use proc_macro::TokenStream;
@@ -8,6 +10,61 @@ use syn::{
     parse_macro_input, punctuated::Punctuated, Attribute, DeriveInput, Expr, FnArg, ItemFn, Lit,
     Meta, Pat, ReturnType, Token, Type,
 };
+
+/// Generate chain setters from `#[setter]` field attributes.
+///
+/// Two modes, chosen on the struct:
+///
+/// - `#[setters(all)]` — every field gets a setter unless it says `#[setter(skip)]`. For a
+///   settings struct where nearly every field needs one, this is one attribute instead of
+///   twenty-two.
+/// - no struct attribute, or `#[setters(only)]` — a field needs `#[setter]`. For a struct where
+///   only a few fields are worth a chain method.
+///
+/// For an `Option<T>` field the setter takes `impl Into<Option<T>>`, so `.temperature(0.2)`,
+/// `.temperature(Some(0.2))` and `.temperature(None)` all work; for any other field it takes the
+/// field's own type. An `Option<String>` field therefore does not take a `&str` literal
+/// (`Option<String>: From<&str>` does not exist): write `.name("x".to_string())`, or mark the
+/// field `#[setter(into)]` to take `impl Into<T>` instead (trading the ability to clear it through
+/// this setter for accepting a bare `&str`).
+///
+/// ```ignore
+/// #[derive(Setters)]
+/// #[setters(all)]
+/// struct ModelSettings {
+///     /// Sampling temperature.
+///     pub temperature: Option<f32>,
+///     /// No setter: derived from the other fields.
+///     #[setter(skip)]
+///     pub resolved: bool,
+/// }
+///
+/// #[derive(Setters)]
+/// #[setters(all)]
+/// struct TracingOptions {
+///     /// `.workflow_name("x")` works directly; `.workflow_name(None)` does not compile.
+///     #[setter(into)]
+///     pub workflow_name: Option<String>,
+/// }
+/// ```
+///
+/// `#[setter(name = "..")]` renames one setter; combine as `#[setter(into, name = "..")]`.
+///
+/// Three more options change how the argument reaches the field, and are mutually exclusive:
+/// `#[setter(exact)]` takes the field's type as written — the only form that keeps unsizing
+/// coercion working for `Option<Arc<dyn Trait>>`; `#[setter(some)]` takes the inner `T` of an
+/// `Option<T>` and stores `Some(v)`, giving the short call shape `.hooks(hub.recorder(..))`;
+/// `#[setter(push)]` takes one element of a `Vec<E>` and appends it.
+///
+/// Unknown options are compile errors. The field's doc comment is copied onto the generated
+/// method.
+#[proc_macro_derive(Setters, attributes(setter, setters))]
+pub fn derive_setters(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    setters::expand(&input)
+        .unwrap_or_else(syn::Error::into_compile_error)
+        .into()
+}
 
 /// Declare a tool's name, description and policy on the tool type.
 ///
