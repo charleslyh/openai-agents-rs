@@ -99,17 +99,13 @@ fn settings() -> ModelSettings {
     ]);
 
     // The wait before retry n grows geometrically. A server's `retry-after` always wins over this.
-    let backoff = ModelRetryBackoffSettings {
-        initial_delay: Some(0.1), // seconds; 0.1, 0.2, 0.4 ... up to `max_delay`
-        max_delay: Some(2.0),
-        multiplier: Some(2.0),
-        jitter: Some(false), // keep the demo's timings readable; leave jitter on in production
-    };
-    ModelSettings {
-        // 3 = retries after the first attempt, so a call is made at most 4 times.
-        retry: Some(ModelRetrySettings::new(3, policy).with_backoff(backoff)),
-        ..common::model_settings()
-    }
+    let backoff = ModelRetryBackoffSettings::default()
+        .initial_delay(0.1) // seconds; 0.1, 0.2, 0.4 ... up to `max_delay`
+        .max_delay(2.0)
+        .multiplier(2.0)
+        .jitter(false); // keep the demo's timings readable; leave jitter on in production
+                        // 3 = retries after the first attempt, so a call is made at most 4 times.
+    common::model_settings().retry(ModelRetrySettings::new(3, policy).with_backoff(backoff))
 }
 
 async fn scenario(

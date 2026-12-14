@@ -9,6 +9,7 @@
 //! The Rust SDK has no hidden client-side retries (Python's OpenAI client retries on its own and
 //! the runner has to switch that off), so there is nothing to disable here.
 
+use opai_agents_macros::Setters;
 use serde::{Deserialize, Serialize};
 
 use super::RetryPolicy;
@@ -27,8 +28,10 @@ pub const COMPATIBILITY_CONVERSATION_LOCKED_RETRIES: u32 = 3;
 /// Backoff configuration (Python: `ModelRetryBackoffSettings`). `None` fields use the defaults.
 ///
 /// Pure data: how two of these combine is `crate::model_settings::merge_retry_backoff`'s job, not
-/// this type's.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+/// this type's. Build one by chaining, same as [`crate::ModelSettings`]:
+/// `ModelRetryBackoffSettings::default().initial_delay(0.1).max_delay(2.0)`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize, Setters)]
+#[setters(all)]
 pub struct ModelRetryBackoffSettings {
     /// Delay in seconds before the first retry.
     pub initial_delay: Option<f64>,
